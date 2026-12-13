@@ -12,7 +12,7 @@ import time
 
 import requests
 
-API = "https://api.tailscale.com/api/v2"
+API = os.environ.get("TAILSCALE_API_URL", "").strip().rstrip("/") or "https://api.tailscale.com/api/v2"
 API_KEY = os.environ.get("TAILSCALE_API_KEY", "").strip()
 TAILNET = os.environ.get("TAILSCALE_TAILNET", "").strip() or "-"
 TIMEOUT = 15
@@ -43,6 +43,43 @@ def _call(method, path, **kw):
             msg = r.text[:200]
         raise TailscaleError("Tailscale answered %d: %s" % (r.status_code, msg))
     return r.json() if r.content else None
+
+
+_key_cache = {"at": 0, "value": None}
+WARN_DAYS = int(os.environ.get("TAILSCALE_KEY_WARN_DAYS", "14") or 14)
+
+
+def key_id():
+    """The key's id from the token itself: tskey-api-<id>-<secret>."""
+    if not API_KEY.startswith("tskey-api-"):
+        return None
+    return API_KEY[len("tskey-api-"):].split("-")[0] or None
+
+
+def key_status(fresh=False):
+    """{"expires": datetime or None, "days": whole days left or None, "error": text or None}, checked with
+    Tailscale at most every 6 hours. A key Tailscale refuses counts as expired (days = 0)."""
+    import datetime as dt
+    if not configured():
+        return None
+    if not fresh and _key_cache["value"] is not None and time.time() - _key_cache["at"] < 6 * 3600:
+        return _key_cache["value"]
+    out = {"expires": None, "days": None, "error": None}
+    kid = key_id()
+    try:
+        if not kid:
+            raise TailscaleError("TAILSCALE_API_KEY doesn't look like an API access token (tskey-api-…).")
+        k = _call("GET", "/tailnet/%s/keys/%s" % (TAILNET, kid)) or {}
+        if k.get("expires"):
+            exp = dt.datetime.fromisoformat(k["expires"].replace("Z", "+00:00"))
+            out["expires"] = exp
+            out["days"] = max(0, int((exp - dt.datetime.now(dt.timezone.utc)).total_seconds() // 86400))
+    except TailscaleError as e:
+        out["error"] = str(e)
+        if "didn't accept" in str(e):
+            out["days"] = 0
+    _key_cache.update(at=time.time(), value=out)
+    return out
 
 
 def devices(fresh=False):

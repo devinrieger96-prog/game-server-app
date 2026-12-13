@@ -7,6 +7,7 @@ import os
 import threading
 import time
 
+import alerts
 import dockerapi
 import games
 import mcping
@@ -113,10 +114,35 @@ def _daily():
                 log.warning("couldn't download %s: %s", image, e)
 
 
+def _key_reminder():
+    """Pushover reminders before the Tailscale API key expires: 14, 7, 3 and 1 days ahead, and once it has."""
+    st = tailscale.key_status()
+    if not st or st["days"] is None or st["days"] > tailscale.WARN_DAYS:
+        return
+    days = st["days"]
+    step = next((d for d in (0, 1, 3, 7, tailscale.WARN_DAYS) if days <= d), None)
+    mark = "%s:%s" % (tailscale.key_id(), step)
+    if step is None or get_setting("ts_key_reminded") == mark:
+        return
+    set_setting("ts_key_reminded", mark)
+    if days == 0:
+        text = ("The Tailscale API key has expired, so Games can't make invites for new players. Make a new one at "
+                "login.tailscale.com/admin/settings/keys and put it in TAILSCALE_API_KEY on the container.")
+    else:
+        text = ("The Tailscale API key runs out in %d day%s (%s). Make a new one at "
+                "login.tailscale.com/admin/settings/keys and put it in TAILSCALE_API_KEY on the container."
+                % (days, "" if days == 1 else "s", st["expires"].astimezone().strftime("%b %-d")))
+    alerts.send("Tailscale key %s" % ("expired" if days == 0 else "expires soon"), text)
+
+
 def _tailscale():
-    """Notice when players accept their Tailscale invite."""
+    """Notice when players accept their Tailscale invite, and remind about the API key running out."""
     if not tailscale.configured():
         return
+    try:
+        _key_reminder()
+    except Exception:
+        log.exception("The Tailscale key check failed")
     conn = connect()
     try:
         for u in conn.execute("SELECT id, ts_invite_id FROM users WHERE ts_invite_id IS NOT NULL AND ts_accepted = 0"):

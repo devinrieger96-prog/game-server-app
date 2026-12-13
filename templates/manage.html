@@ -9,6 +9,14 @@
 {% set waiting_count = waiting|length %}{% include "_managenav.html" %}
 {% if docker_error %}<div class="err" role="alert"><strong>Can't reach Docker.</strong> {{ docker_error }}</div>{% endif %}
 
+{% if ts_key and ts_key.days is not none and ts_key.days <= ts_warn_days %}
+<section class="tile notice{{ ' bad' if ts_key.days <= 3 }}">
+  {{ icon('shield') }}
+  <div>{% if ts_key.days == 0 %}<strong>The Tailscale API key has expired.</strong> New players can't get invites until you replace it.{% else %}<strong>The Tailscale API key runs out in {{ ts_key.days }} day{{ '' if ts_key.days == 1 else 's' }}</strong>{% if ts_key.expires %} ({{ ts_key.expires.astimezone().strftime('%b %-d') }}){% endif %}. Make a new one and put it in <code>TAILSCALE_API_KEY</code> on the container.{% endif %}</div>
+  <a class="btn sm" href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">New Key</a>
+</section>
+{% endif %}
+
 {% if waiting %}
 <section class="tile notice">
   {{ icon('people') }}
@@ -77,6 +85,13 @@
       <button class="btn">Save</button>
     </form>
     <p class="small muted">Players join at: <strong>{{ host or 'not set yet' }}</strong></p>
+    {% endif %}
+    {% if ts_key %}
+    <form method="post" action="{{ url_for('tailscale_check_key') }}" class="keyline small muted">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <span>API key: {% if ts_key.expires %}runs out {{ ts_key.expires.astimezone().strftime('%b %-d, %Y') }} ({{ ts_key.days }} day{{ '' if ts_key.days == 1 else 's' }} left){% elif ts_key.error %}<span class="errtext">{{ ts_key.error }}</span>{% else %}no expiry date from Tailscale{% endif %}. You'll get a Pushover reminder {{ ts_warn_days }}, 7, 3 and 1 days before.</span>
+      <button class="link">Check now</button>
+    </form>
     {% endif %}
   {% else %}
     <p class="muted">Set <code>TAILSCALE_API_KEY</code> on the container (an API access token from <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">Tailscale's Keys page</a>) and the app makes each approved player's invite for you. Until then, share the Unraid machine with them in the <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Tailscale admin console</a> (the machine's menu, then Share), and type its Tailscale address here:</p>
