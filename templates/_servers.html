@@ -1,0 +1,66 @@
+{% from "_icons.html" import icon %}
+{% set me = current_user() %}
+{% if not servers %}
+<section class="tile empty">
+  <div class="emptyicon">{{ icon('cube') }}</div>
+  <h2>No servers yet</h2>
+  <p class="muted">{% if me.is_admin %}Make the first one in Manage.{% else %}{{ owner }} hasn't set up a server yet. Ask for one below.{% endif %}</p>
+  {% if me.is_admin %}<a class="btn" href="{{ url_for('server_new') }}">New Server</a>{% endif %}
+</section>
+{% endif %}
+<div class="servers">
+{% for s in servers %}
+<article class="tile server st-{{ s.status }}" data-id="{{ s.id }}">
+  <div class="shead">
+    <div class="sicon" aria-hidden="true">{{ icon('cube') }}</div>
+    <div class="stitle">
+      <h2>{{ s.name }}{% if s.hidden %} <span class="tag">Only you</span>{% endif %}</h2>
+      <div class="muted small">{{ [s.kind, s.version]|select|join(" · ") }}</div>
+    </div>
+    <span class="pill status {{ s.status }}">{{ s.label }}</span>
+  </div>
+  {% if s.about %}<p class="about">{{ s.about }}</p>{% endif %}
+
+  {% if s.status == 'online' %}
+  <div class="who-on">
+    <div class="count-on"><strong>{{ s.online }}</strong> of {{ s.max }} playing</div>
+    {% if s.names %}<ul class="chips">{% for n in s.names %}<li class="chip on">{{ n }}</li>{% endfor %}</ul>
+    {% elif s.sleeps_in is not none %}<div class="muted small">{{ icon('moon') }} Goes to sleep in {{ s.sleeps_in }} min if nobody joins</div>{% endif %}
+  </div>
+  {% elif s.status == 'starting' or s.status == 'busy' %}
+  <div class="muted small waiting"><span class="spinner"></span> {% if s.status == 'busy' %}{{ s.label }}{% else %}Minecraft is loading. This usually takes a minute or two{% if s.modpack %}, longer the first time a modpack installs{% endif %}.{% endif %}</div>
+  {% elif s.status == 'crashed' %}
+  <div class="errtext small">It stopped unexpectedly. {{ owner }} has been told{% if can_play(me) %}; you can try starting it again{% endif %}.</div>
+  {% elif s.status == 'failed' %}
+  <div class="errtext small">It couldn't be set up{% if me.is_admin and s.error %}: {{ s.error }}{% endif %}.</div>
+  {% else %}
+  <div class="muted small">{{ icon('moon') }} Asleep to save memory. {% if can_play(me) %}Wake it up and it's ready in a minute or two.{% endif %}</div>
+  {% endif %}
+
+  {% if can_play(me) %}
+  <div class="join">
+    {% if s.address %}
+    <div class="addr">
+      <div class="small muted">Server address</div>
+      <code>{{ s.address }}</code>
+      <button class="iconbtn" type="button" data-copy="{{ s.address }}" title="Copy the address" aria-label="Copy the address">{{ icon('copy') }}</button>
+    </div>
+    {% if me.is_admin and s.lan %}<div class="small muted">At home: {{ s.lan }}</div>{% endif %}
+    {% else %}
+    <div class="small muted">{{ 'Pick the Unraid machine under Tailscale in Manage to show the address.' if me.is_admin else owner ~ " hasn't finished setting up the address yet." }}</div>
+    {% endif %}
+    <div class="sbtns">
+      {% if s.status in ('asleep', 'crashed', 'failed') %}
+      <form method="post" action="{{ url_for('wake', sid=s.id) }}" data-busy="Starting…">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button class="btn">{{ icon('play') }}Start Server</button>
+      </form>
+      {% endif %}
+      {% if me.is_admin %}<a class="btn ghost" href="{{ url_for('server_page', sid=s.id) }}">{{ icon('gear') }}Manage</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% if s.recent and s.status != 'online' %}<div class="recent small muted">Played here lately: {{ s.recent|join(', ') }}</div>{% endif %}
+</article>
+{% endfor %}
+</div>

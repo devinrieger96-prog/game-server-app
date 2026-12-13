@@ -1,0 +1,4 @@
+<nav class="subnav">
+  <a class="{{ 'on' if page == 'manage' }}" href="{{ url_for('manage') }}">Servers</a>
+  <a class="{{ 'on' if page == 'players' }}" href="{{ url_for('players') }}">Players{% if waiting_count %} <span class="count">{{ waiting_count }}</span>{% endif %}</a>
+</nav>

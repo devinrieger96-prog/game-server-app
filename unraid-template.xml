@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>game-server-app</Name>
+  <Repository>ghcr.io/devinrieger96-prog/game-server-app:latest</Repository>
+  <Registry>https://github.com/devinrieger96-prog/game-server-app/pkgs/container/game-server-app</Registry>
+  <Support>https://github.com/devinrieger96-prog/game-server-app</Support>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Control panel for Minecraft servers. Friends sign in with Plex, see who's on and the address to join over Tailscale, and wake a sleeping server. You create, update, back up and manage the servers, each in its own itzg/minecraft-server container.</Overview>
+  <Category>GameServers: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8098]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/devinrieger96-prog/game-server-app/main/static/icon.png</Icon>
+  <Config Name="Web port" Target="8098" Default="8098" Mode="tcp" Type="Port" Display="always" Required="true">8098</Config>
+  <Config Name="App data" Target="/config" Default="/mnt/user/appdata/game-server-app" Mode="rw" Type="Path" Display="always" Required="true">/mnt/user/appdata/game-server-app</Config>
+  <Config Name="Game servers" Target="/servers" Default="/mnt/user/appdata/game-servers" Mode="rw" Type="Path" Display="always" Required="true" Description="Each server's world, settings and mods, in its own folder. Game servers are given the same folder.">/mnt/user/appdata/game-servers</Config>
+  <Config Name="World backups" Target="/backups" Default="/mnt/user/backups/game-servers" Mode="rw" Type="Path" Display="always" Required="true" Description="Daily backups of each world">/mnt/user/backups/game-servers</Config>
+  <Config Name="Docker socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="rw" Type="Path" Display="advanced" Required="true" Description="Lets the app start, stop and create the game server containers">/var/run/docker.sock</Config>
+  <Config Name="Plex token" Target="PLEX_TOKEN" Default="" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Plex URL" Target="PLEX_URL" Default="http://192.168.3.5:32400" Type="Variable" Display="always" Required="true">http://192.168.3.5:32400</Config>
+  <Config Name="Tailscale API key" Target="TAILSCALE_API_KEY" Default="" Type="Variable" Display="always" Required="false" Mask="true" Description="An API access token from login.tailscale.com/admin/settings/keys. The app then makes each approved player's invite to the Unraid machine. Empty = share it by hand."></Config>
+  <Config Name="Join address" Target="JOIN_HOST" Default="" Type="Variable" Display="advanced" Required="false" Description="What players type to join, if not the Tailscale address (e.g. a MagicDNS name)"></Config>
+  <Config Name="Unraid LAN address" Target="SERVER_HOST" Default="192.168.3.5" Type="Variable" Display="advanced" Required="false" Description="Shown to you as the address at home">192.168.3.5</Config>
+  <Config Name="Biggest server (GB of memory)" Target="MAX_MEMORY_GB" Default="12" Type="Variable" Display="always" Required="false">12</Config>
+  <Config Name="CurseForge API key" Target="CF_API_KEY" Default="" Type="Variable" Display="advanced" Required="false" Mask="true" Description="For CurseForge modpacks: a free key from console.curseforge.com. Modrinth modpacks need nothing."></Config>
+  <Config Name="Let Plex friends sign in" Target="ALLOW_FRIENDS" Default="true" Type="Variable" Display="always" Required="false" Description="false = only you">true</Config>
+  <Config Name="Invite access URL" Target="ACCESS_API_URL" Default="" Type="Variable" Display="always" Required="false" Description="Closed beta: the invite app's access list, e.g. http://192.168.3.5:8090/api/access. Leave empty to let every Plex friend in."></Config>
+  <Config Name="Invite access key" Target="ACCESS_API_KEY" Default="" Type="Variable" Display="always" Required="false" Mask="true" Description="The same key as ACCESS_API_KEY on the invite app"></Config>
+  <Config Name="Pushover user key" Target="PUSHOVER_USER_KEY" Default="" Type="Variable" Display="always" Required="false" Mask="true" Description="For alerts on your phone: crashes, requests and errors. From pushover.net. Empty = no alerts."></Config>
+  <Config Name="Pushover app token" Target="PUSHOVER_APP_TOKEN" Default="" Type="Variable" Display="always" Required="false" Mask="true" Description="The API token of an application you create at pushover.net/apps/build"></Config>
+  <Config Name="Error alerts" Target="ERROR_ALERTS" Default="true" Type="Variable" Display="advanced" Required="false" Description="true = an error in the log is sent to your phone through Pushover (at most one message an hour)">true</Config>
+  <Config Name="Backup hour" Target="BACKUP_HOUR" Default="4" Type="Variable" Display="advanced" Required="false" Description="World backups are made after this hour each day">4</Config>
+  <Config Name="World backups kept" Target="WORLD_BACKUP_KEEP" Default="7" Type="Variable" Display="advanced" Required="false">7</Config>
+  <Config Name="Auto update" Target="AUTO_UPDATE" Default="true" Type="Variable" Display="advanced" Required="false" Description="Download the newest Minecraft image each night; servers use it the next time they start">true</Config>
+  <Config Name="Public link" Target="PUBLIC_URL" Default="" Type="Variable" Display="advanced" Required="false" Description="e.g. https://games.devinserver.ca, for links in notifications"></Config>
+  <Config Name="Server name" Target="APP_NAME" Default="DevinServer" Type="Variable" Display="always" Required="false">DevinServer</Config>
+  <Config Name="Your name" Target="OWNER_NAME" Default="Devin" Type="Variable" Display="advanced" Required="false">Devin</Config>
+  <Config Name="Behind reverse proxy" Target="TRUST_PROXY" Default="1" Type="Variable" Display="advanced" Required="false" Description="1 when reached through Nginx Proxy Manager">1</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="false">100</Config>
+</Container>

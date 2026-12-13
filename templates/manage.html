@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Manage · Games · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="head">
+  <h1>Manage</h1>
+  <a class="btn" href="{{ url_for('server_new') }}">{{ icon('plus') }}New Server</a>
+</div>
+{% set waiting_count = waiting|length %}{% include "_managenav.html" %}
+{% if docker_error %}<div class="err" role="alert"><strong>Can't reach Docker.</strong> {{ docker_error }}</div>{% endif %}
+
+{% if waiting %}
+<section class="tile notice">
+  {{ icon('people') }}
+  <div><strong>{{ waiting|length }} {{ 'person wants' if waiting|length == 1 else 'people want' }} to play:</strong> {{ waiting|map(attribute='username')|join(', ') }}.</div>
+  <a class="btn sm" href="{{ url_for('players') }}">Review</a>
+</section>
+{% endif %}
+
+<section class="tile">
+  <h2>Servers</h2>
+  {% if servers %}
+  <div class="table"><table class="srvtable">
+    <tr><th>Server</th><th>Status</th><th>Playing</th><th>Port</th><th>Memory</th><th></th></tr>
+    {% for s in servers %}
+    <tr>
+      <td><a class="srvname" href="{{ url_for('server_page', sid=s.id) }}">{{ s.name }}</a><div class="muted small">{{ [s.kind, s.version]|select|join(" · ") }}{% if s.hidden %} · only you{% endif %}</div></td>
+      <td><span class="pill status {{ s.status }}">{{ s.label }}</span></td>
+      <td>{% if s.status == 'online' %}{{ s.online }} / {{ s.max }}{% if s.names %}<div class="muted small">{{ s.names|join(', ') }}</div>{% endif %}{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td>{{ s.port }}</td>
+      <td>{{ '%g'|format(s.memory) }} GB</td>
+      <td class="actions">
+        {% if s.status in ('online', 'starting') %}
+        <form class="inline" method="post" action="{{ url_for('server_action', sid=s.id, action='stop') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ url_for('manage') }}"><button class="btn sm ghost">{{ icon('stop') }}Stop</button></form>
+        {% elif s.status != 'busy' %}
+        <form class="inline" method="post" action="{{ url_for('server_action', sid=s.id, action='start') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ url_for('manage') }}"><button class="btn sm">{{ icon('play') }}Start</button></form>
+        {% endif %}
+        <a class="btn sm ghost" href="{{ url_for('server_page', sid=s.id) }}">Open</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}
+  <p class="muted">No servers yet. <a href="{{ url_for('server_new') }}">Make the first one</a>: pick Paper for plain Minecraft, or paste a modpack link.</p>
+  {% endif %}
+</section>
+
+<section class="tile" id="requests">
+  <h2>Requests</h2>
+  {% if requests %}
+  <ul class="reqlist admin">
+    {% for r in requests %}
+    <li>
+      <div><strong>{{ r.what }}</strong><div class="muted small">{{ r.username }}{% if r.note %} · {{ r.note }}{% endif %}</div></div>
+      <div class="actions">
+        <form class="inline" method="post" action="{{ url_for('request_status', rid=r.id, status='done') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn sm">Done</button></form>
+        <form class="inline" method="post" action="{{ url_for('request_status', rid=r.id, status='declined') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn sm ghost">Decline</button></form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Nothing asked for right now. Players can ask for a new server or modpack at the bottom of their Servers page.</p>{% endif %}
+</section>
+
+<section class="tile" id="tailscale">
+  <h2>Tailscale</h2>
+  {% if ts_on %}
+    {% if ts_error %}<div class="err">{{ ts_error }}</div>
+    {% else %}
+    <p class="muted">Players join at the Unraid machine's Tailscale address. Approving a player makes a share invite for that machine, so they see only it, not the rest of your tailnet.</p>
+    <form method="post" action="{{ url_for('tailscale_pick') }}" class="rowform">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <select name="device" aria-label="The Unraid machine">
+        <option value="">Pick the Unraid machine…</option>
+        {% for d in ts_devices %}<option value="{{ d.id }}" {{ 'selected' if ts_device and ts_device.id == d.id }}>{{ d.hostname }} · {{ d.ipv4 }}{{ '' if d.online else ' (offline)' }}</option>{% endfor %}
+      </select>
+      <button class="btn">Save</button>
+    </form>
+    <p class="small muted">Players join at: <strong>{{ host or 'not set yet' }}</strong></p>
+    {% endif %}
+  {% else %}
+    <p class="muted">Set <code>TAILSCALE_API_KEY</code> on the container (an API access token from <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noopener">Tailscale's Keys page</a>) and the app makes each approved player's invite for you. Until then, share the Unraid machine with them in the <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Tailscale admin console</a> (the machine's menu, then Share), and type its Tailscale address here:</p>
+    <form method="post" action="{{ url_for('tailscale_pick') }}" class="rowform">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <input name="join_host" value="{{ host }}" placeholder="100.x.y.z" maxlength="100" aria-label="Tailscale address">
+      <button class="btn">Save</button>
+    </form>
+  {% endif %}
+</section>
+
+<section class="tile" id="notifications">
+  <h2>Phone notifications</h2>
+  {% if pushover_on %}
+  <p class="muted">Pushover tells you when a server crashes, someone asks to play or asks for a server, and when the app runs into an error.</p>
+  {% else %}
+  <p class="muted">Set <code>PUSHOVER_USER_KEY</code> and <code>PUSHOVER_APP_TOKEN</code> on the container to hear about crashes, requests and errors on your phone.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('test_alert') }}" data-busy="Sending…">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn ghost">{{ icon('bell') }}Send a Test Notification</button>
+  </form>
+</section>
+
+<section class="tile" id="backups">
+  <h2>Backups</h2>
+  <p class="muted">Each server's world is backed up every morning if anyone played since the last one (its page lists them). The app's own database is copied once a day too, and the last 14 copies are kept.</p>
+  <p class="small">{% if backup.error %}<span class="errtext">Last database backup failed: {{ backup.error }}</span>{% elif backup_ago %}Last database backup: {{ backup_ago }} · {{ backup.count }} kept{% else %}<span class="muted">No database backup yet.</span>{% endif %}</p>
+  <form method="post" action="{{ url_for('admin_backup') }}" data-busy="Backing up…">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn ghost">{{ icon('archive') }}Back Up Database Now</button>
+  </form>
+</section>
+{% endblock %}

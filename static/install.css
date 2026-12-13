@@ -1,0 +1,41 @@
+/* "Get the app" pop-up for phones (install.js). Same file in the Music, Books, Cloud and Pantry apps. */
+.ip-wrap{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;
+  animation:ip-fade .22s ease-out backwards;-webkit-tap-highlight-color:transparent}
+.ip-sheet{position:relative;width:100%;max-width:460px;background:var(--tile,var(--panel2,#171a20));color:var(--text,#e8eaed);
+  border:1px solid var(--line,#262a33);border-bottom:0;border-radius:22px 22px 0 0;
+  padding:22px 20px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -20px 60px rgba(0,0,0,.5);
+  font:15px/1.5 Inter,system-ui,sans-serif;animation:ip-up .46s cubic-bezier(.2,.9,.3,1.08) backwards}
+.ip-sheet::before{content:"";position:absolute;top:8px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:4px;background:var(--line,#262a33)}
+.ip-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:transparent;color:var(--muted,#a3aab6);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .18s,color .18s}
+.ip-x:active{background:var(--line,#262a33);color:var(--text,#e8eaed)}
+.ip-head{display:flex;align-items:center;gap:14px;margin:4px 34px 12px 0}
+.ip-icon{width:58px;height:58px;border-radius:15px;flex:none;box-shadow:0 8px 24px rgba(var(--accent-rgb,242,107,42),.35);
+  animation:ip-pop .5s .12s cubic-bezier(.3,1.6,.5,1) backwards}
+.ip-head h2{margin:0;font:700 20px/1.2 "Space Grotesk",Inter,sans-serif;letter-spacing:-.01em;color:var(--text,#e8eaed)}
+.ip-sub{margin:2px 0 0;font-size:13px;color:var(--muted,#a3aab6)}
+.ip-text{margin:0 0 14px;color:var(--muted,#a3aab6)}
+.ip-steps{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:8px}
+.ip-steps li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--inset,var(--panel,#14161b));
+  border:1px solid var(--line,#262a33);animation:ip-rise .4s cubic-bezier(.2,.8,.2,1) backwards}
+.ip-steps li:nth-child(1){animation-delay:.18s}.ip-steps li:nth-child(2){animation-delay:.25s}.ip-steps li:nth-child(3){animation-delay:.32s}
+.ip-steps b{color:var(--text,#e8eaed);font-weight:600}
+.ip-steps svg{display:inline-block;vertical-align:-4px;color:var(--accent,#ff8a4c);margin:0 1px}
+.ip-n{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:var(--accent,#ff8a4c);color:#1a0d05;font:700 13px Inter,sans-serif}
+.ip-btns{display:flex;gap:10px}
+.ip-btns button{flex:1;min-height:46px;border-radius:12px;font:600 15px Inter,sans-serif;cursor:pointer;
+  transition:transform .15s cubic-bezier(.3,1.6,.5,1),background-color .18s,filter .18s}
+.ip-btns button:active{transform:scale(.96)}
+.ip-btns button:focus-visible,.ip-x:focus-visible{outline:2px solid var(--accent-hi,#ffb08a);outline-offset:2px}
+.ip-later{background:transparent;border:1px solid var(--line,#262a33);color:var(--text,#e8eaed)}
+.ip-go{background:var(--accent,#ff8a4c);border:0;color:#1a0d05}
+.ip-out{animation:ip-fade .26s ease-in reverse forwards}
+.ip-out .ip-sheet{animation:ip-down .26s cubic-bezier(.4,0,1,1) forwards}
+@media (min-width:600px){.ip-wrap{align-items:center;padding:16px}.ip-sheet{border-radius:20px;border-bottom:1px solid var(--line,#262a33)}.ip-sheet::before{display:none}}
+@keyframes ip-fade{from{opacity:0}}
+@keyframes ip-up{from{transform:translateY(100%)}}
+@keyframes ip-down{to{transform:translateY(100%)}}
+@keyframes ip-pop{from{opacity:0;transform:scale(.6) rotate(-8deg)}}
+@keyframes ip-rise{from{opacity:0;transform:translateY(10px)}}
+@media (prefers-reduced-motion:reduce){.ip-wrap,.ip-sheet,.ip-icon,.ip-steps li,.ip-out,.ip-out .ip-sheet{animation:none !important}.ip-btns button{transition:none}}

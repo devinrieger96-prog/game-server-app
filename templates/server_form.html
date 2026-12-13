@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ 'New server' if new else 'Settings' }} · Games · {{ app_name }}{% endblock %}
+{% block content %}
+{% macro checked(k) %}{{ 'checked' if s.get(k) not in (None, '', 0, '0', False) }}{% endmacro %}
+<a class="backlink small" href="{{ url_for('manage') if new else url_for('server_page', sid=sid) }}">← {{ 'Manage' if new else s.name }}</a>
+<h1>{{ 'New server' if new else 'Settings for ' ~ s.name }}</h1>
+{% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="tile srvform" data-busy="{{ 'Setting up…' if new else 'Saving…' }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div class="grid2">
+    <label>Name<input name="name" value="{{ s.name or '' }}" maxlength="40" required placeholder="e.g. Survival"></label>
+    <label>Port <span class="muted small">(players add it to the address)</span><input name="port" type="number" min="1025" max="65535" value="{{ s.port }}"></label>
+  </div>
+  <label>Description <span class="muted small">(shown to players, optional)</span><input name="about" value="{{ s.about or '' }}" maxlength="300" placeholder="e.g. Our main world. Be nice."></label>
+
+  <fieldset class="kinds">
+    <legend>Type</legend>
+    {% for k, n, d in kinds %}
+    <label class="kind{{ ' off' if k == 'CURSEFORGE' and not cf_on }}"><input type="radio" name="kind" value="{{ k }}" {{ 'checked' if s.kind == k }} {{ 'disabled' if k == 'CURSEFORGE' and not cf_on }}><span><strong>{{ n }}</strong><small>{{ d if not (k == 'CURSEFORGE' and not cf_on) else 'Needs CF_API_KEY on the container' }}</small></span></label>
+    {% endfor %}
+  </fieldset>
+  <div class="grid2">
+    <label data-show="plain">Minecraft version<input name="version" value="{{ s.version or 'LATEST' }}" maxlength="24" placeholder="LATEST or e.g. 1.21.4"></label>
+    <label data-show="pack">Modpack link<input name="modpack" value="{{ s.modpack or '' }}" maxlength="300" placeholder="https://modrinth.com/modpack/…"></label>
+    <label>Java<select name="java">{% for k, n in java %}<option value="{{ k }}" {{ 'selected' if s.java == k }}>{{ n }}</option>{% endfor %}</select></label>
+  </div>
+  <div class="grid3">
+    <label>Memory (GB)<input name="memory_gb" type="number" step="0.5" min="1" max="{{ max_memory }}" value="{{ s.memory_gb }}"></label>
+    <label>Max players<input name="max_players" type="number" min="1" max="200" value="{{ s.max_players }}"></label>
+    <label>Sleep after (minutes empty)<input name="idle_minutes" type="number" min="0" max="1440" value="{{ s.idle_minutes }}"></label>
+  </div>
+  <p class="small muted">Plain Minecraft is happy with 3 to 4 GB; big modpacks want 6 to 10. Sleep 0 = never sleep.</p>
+  <div class="grid3">
+    <label>Difficulty<select name="difficulty">{% for d in difficulties %}<option {{ 'selected' if s.difficulty == d }}>{{ d }}</option>{% endfor %}</select></label>
+    <label>Game mode<select name="gamemode">{% for m in modes %}<option {{ 'selected' if s.gamemode == m }}>{{ m }}</option>{% endfor %}</select></label>
+    <label>Seed <span class="muted small">(new worlds only)</span><input name="seed" value="{{ s.seed or '' }}" maxlength="64"></label>
+  </div>
+  <label>Message in the server list<input name="motd" value="{{ s.motd or '' }}" maxlength="120" placeholder="{{ s.name or 'Shown under the name in Minecraft' }}"></label>
+  <div class="checks2">
+    <label class="check"><input type="checkbox" name="whitelist" {{ checked('whitelist') }}> Whitelist: only approved players can join</label>
+    <label class="check"><input type="checkbox" name="pvp" {{ checked('pvp') }}> Players can hurt each other (PvP)</label>
+    <label class="check"><input type="checkbox" name="daily_backup" {{ checked('daily_backup') }}> Back up the world every day</label>
+    <label class="check"><input type="checkbox" name="hidden" {{ checked('hidden') }}> Only I can see it (for testing)</label>
+    {% if new %}<label class="check"><input type="checkbox" name="start" checked> Start it straight away</label>{% endif %}
+  </div>
+  <details class="more">
+    <summary>More</summary>
+    <div class="grid2">
+      <label>More whitelisted players <span class="muted small">(one per line, without accounts here)</span><textarea name="extra_players" rows="3">{{ s.extra_players or '' }}</textarea></label>
+      <label>Operators <span class="muted small">(one per line; you're always one)</span><textarea name="ops" rows="3">{{ s.ops or '' }}</textarea></label>
+    </div>
+    <label>Extra container settings <span class="muted small">(NAME=value lines, see the itzg/minecraft-server docs)</span><textarea name="extra_env" rows="3" placeholder="VIEW_DISTANCE=12">{{ s.extra_env or '' }}</textarea></label>
+  </details>
+  <div><button class="btn big">{{ 'Create Server' if new else 'Save' }}</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_icons.html" import logo with context %}
+{% block title %}Sign in · Games · {{ app_name }}{% endblock %}
+{% block pageclass %}narrow{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<section class="welcome">
+  <div class="biglogo" aria-hidden="true">{{ logo() }}</div>
+  <h1 class="welcomename">{{ app_name }}</h1>
+  <h2>Welcome to Games</h2>
+  <p class="muted">Play Minecraft with friends on {{ app_name }}. See which servers are up and who's on, wake one that's asleep, and get the address to join with. Sign in with the Plex account you use for {{ app_name }}.</p>
+  {% if not configured %}<p class="err">This app isn't set up yet: PLEX_TOKEN is missing on the container.</p>{% endif %}
+  <form method="post" action="{{ url_for('login_start') }}" data-busy="Opening Plex…">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="btn plex big" {{ 'disabled' if not configured }}>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.4 2h5.3l7.9 10-7.9 10H5.4l7.9-10z"/></svg>
+      Sign In with Plex</button>
+  </form>
+  <p class="muted small">You'll go to plex.tv to sign in, then come straight back.</p>
+</section>
+{% endblock %}

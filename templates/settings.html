@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Settings · Games · {{ app_name }}{% endblock %}
+{% block content %}
+{% set me = current_user() %}
+<h1>Settings</h1>
+<section class="setcard" id="minecraft">
+  <h2>Minecraft username</h2>
+  <p class="muted">The name you play Minecraft: Java Edition with. {{ 'You become an operator on every server with it.' if me.is_admin else "It's what lets you onto the servers' whitelists." }}</p>
+  <form method="post" action="{{ url_for('set_mc_name') }}" class="rowform">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="back" value="{{ url_for('settings') }}">
+    <input name="mc_name" value="{{ me.mc_name or '' }}" placeholder="e.g. Steve_123" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="btn">Save</button>
+  </form>
+</section>
+<section class="setcard" id="colour">
+  <h2>App colour</h2>
+  <p class="muted">Changes the colour of buttons, highlights and the logo. It's saved to your account, so it follows you to your other devices.</p>
+  <form method="post" action="{{ url_for('set_color') }}" class="swatches" role="radiogroup" aria-label="App colour" data-swatches>
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% for key, label in swatches %}
+    <button class="swatch sw-{{ key }}{% if key == theme %} on{% endif %}" name="color" value="{{ key }}" role="radio" aria-checked="{{ 'true' if key == theme else 'false' }}" aria-label="{{ label }}" title="{{ label }}">{{ icon('check') }}</button>
+    {% endfor %}
+  </form>
+</section>
+{% endblock %}

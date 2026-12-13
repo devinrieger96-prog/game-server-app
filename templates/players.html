@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Players · Games · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="head"><h1>Manage</h1></div>
+{% set waiting_count = people|selectattr('access', 'equalto', 'requested')|list|length %}{% include "_managenav.html" %}
+<section class="tile">
+  <h2>Players</h2>
+  <p class="muted small">Everyone who has signed in. Approving someone puts their Minecraft name on every whitelisted server{% if ts_on %} and makes their Tailscale invite{% endif %}.</p>
+  {% if not ts_on %}<p class="small muted">Tailscale invites are made by hand: share the Unraid machine with each approved player in the <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Tailscale admin console</a>, then mark them connected.</p>
+  {% elif not ts_device %}<p class="small errtext">Pick the Unraid machine under Tailscale on the Servers tab before approving people, so their invite can be made.</p>{% endif %}
+  <div class="table"><table>
+    <tr><th>Person</th><th>Minecraft</th><th>Access</th><th>Tailscale</th><th></th></tr>
+    {% for p in people %}
+    <tr>
+      <td><div class="who"><img class="avatar" src="{{ avatar_url(p) }}" alt=""><div>{{ p.username }}{% if p.is_admin %} <span class="tag">You</span>{% endif %}<div class="muted small">Last here {{ (p.last_login or '')[:10] }}</div></div></div></td>
+      <td>
+        <form class="inline mcform" method="post" action="{{ url_for('player_action', uid=p.id, action='mc') }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <input name="mc_name" value="{{ p.mc_name or '' }}" placeholder="not set" maxlength="16" aria-label="Minecraft name" {{ 'disabled' if p.is_admin }}>
+        </form>
+      </td>
+      <td>{% if p.is_admin %}<span class="pill done">Owner</span>{% elif p.access == 'approved' %}<span class="pill done">Approved</span>{% elif p.access == 'requested' %}<span class="pill pending">Asked to play</span>{% else %}<span class="pill">Not yet</span>{% endif %}</td>
+      <td>{% if p.is_admin %}<span class="muted">–</span>{% elif p.ts_accepted %}<span class="pill done">Connected</span>{% elif p.ts_invite_url %}<span class="pill approved">Invited</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="actions">
+        {% if not p.is_admin %}
+          {% if p.access != 'approved' %}
+          <form class="inline" method="post" action="{{ url_for('player_action', uid=p.id, action='approve') }}" data-busy="Approving…"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn sm">Approve</button></form>
+          {% if p.access == 'requested' %}<form class="inline" method="post" action="{{ url_for('player_action', uid=p.id, action='decline') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Decline</button></form>{% endif %}
+          {% else %}
+            {% if not p.ts_accepted %}
+              {% if ts_on %}<form class="inline" method="post" action="{{ url_for('player_action', uid=p.id, action='invite') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn sm ghost">{{ 'New Invite' if p.ts_invite_url else 'Make Invite' }}</button></form>{% endif %}
+              <form class="inline" method="post" action="{{ url_for('player_action', uid=p.id, action='connected') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link">Mark connected</button></form>
+            {% endif %}
+            <form class="inline" method="post" action="{{ url_for('player_action', uid=p.id, action='revoke') }}" data-confirm="Take {{ p.username }} off the servers?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link danger">Remove</button></form>
+          {% endif %}
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endblock %}

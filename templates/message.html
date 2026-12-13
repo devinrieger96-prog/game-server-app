@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
+{% block pageclass %}narrow{% endblock %}
+{% block content %}
+<section class="tile hero">
+  <h1>{{ title }}</h1>
+  <p class="muted">{{ text }}</p>
+  {% if current_user() %}<a class="btn ghost" href="{{ url_for('home') }}">Back to Servers</a>{% else %}<a class="btn ghost" href="{{ url_for('login') }}">Sign In</a>{% endif %}
+</section>
+{% endblock %}
