@@ -10,6 +10,9 @@
 *{box-sizing:border-box}
 [hidden]{display:none !important}
 html{background:var(--bg)}
+/* Dark scrollbars. Without this, Windows browsers draw light grey scrollbar tracks on the dark pages.
+   scrollbar-color inherits, so this one rule covers every scrolling panel; the thumb follows the colour setting. */
+:root{color-scheme:dark;scrollbar-color:#3a3f4a transparent;scrollbar-color:color-mix(in srgb,var(--accent) 50%,#2a2e37) transparent}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}
 a{color:var(--accent)}a:hover{color:var(--accent-hi)}
 h1,h2,.brandname,.statnum{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.01em}
