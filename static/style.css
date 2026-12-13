@@ -265,3 +265,5 @@ details.more[open] summary{margin-bottom:4px}
   .rowform{flex-wrap:wrap}.rowform .btn{flex:1}
   .addr code{font-size:15px}
 }
+.notice.bad{border-color:rgba(255,155,155,.45)}.notice.bad>.ic{color:var(--red-text)}
+.keyline{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:12px}

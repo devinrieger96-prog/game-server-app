@@ -65,6 +65,9 @@ they see that one machine and nothing else. Each friend needs the free Tailscale
   90 days), pick the Unraid machine under Tailscale on Manage. The join address becomes its 100.x address, and
   approving a player makes a one-time share invite for them, shown on their page and emailed to their Plex email.
   The app notices when they accept it.
+- **Key reminder**: the app reads the key's expiry date from Tailscale. Manage shows it under Tailscale, puts a
+  banner at the top once it's `TAILSCALE_KEY_WARN_DAYS` (14) days away or expired, and sends a Pushover reminder
+  14, 7, 3 and 1 days before and when it runs out. Replace the key in the container's settings.
 - Without it, type the Unraid machine's Tailscale address on Manage, share the machine with each player in the
   Tailscale admin console, and mark them connected on Players.
 - A shared machine can be reached on all its ports by default. To limit friends to the game ports, add a rule for

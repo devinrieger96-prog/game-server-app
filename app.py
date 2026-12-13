@@ -608,7 +608,8 @@ def manage():
         except tailscale.TailscaleError as e:
             ts_error = str(e)
     b = backup.last()
-    return render_template("manage.html", servers=server_views(include_hidden=True), requests=reqs, waiting=waiting,
+    ts_key = tailscale.key_status() if tailscale.configured() else None
+    return render_template("manage.html", ts_key=ts_key, ts_warn_days=tailscale.WARN_DAYS, servers=server_views(include_hidden=True), requests=reqs, waiting=waiting,
                            docker_error=_docker_ok(), ts_on=tailscale.configured(), ts_devices=devs, ts_error=ts_error,
                            ts_device=ts_device(), host=join_host(), backup=b, page="manage",
                            backup_ago=fmt_when(b["at"]) if b.get("at") else None)
@@ -950,6 +951,17 @@ def request_status(rid, status):
     db().execute("UPDATE requests SET status = ? WHERE id = ?", (status, rid))
     db().commit()
     return redirect(url_for("manage") + "#requests")
+
+
+@app.route("/manage/tailscale/check-key", methods=["POST"])
+@admin_required
+def tailscale_check_key():
+    st = tailscale.key_status(fresh=True)
+    if st and st["error"]:
+        flash(st["error"])
+    elif st and st["expires"]:
+        flash("The Tailscale key runs out on %s." % st["expires"].astimezone().strftime("%b %-d, %Y"))
+    return redirect(url_for("manage") + "#tailscale")
 
 
 @app.route("/manage/tailscale", methods=["POST"])
