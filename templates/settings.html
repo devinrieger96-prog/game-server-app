@@ -24,4 +24,11 @@
     {% endfor %}
   </form>
 </section>
+{% if not me.is_admin %}
+<section class="setcard dangercard" id="delete">
+  <h2>Delete my account</h2>
+  <p class="muted">Deletes your Games account and takes you off the server whitelists. Your Plex account and the other apps aren't affected.</p>
+  <a class="btn danger" href="{{ url_for('account_delete') }}">Delete my account</a>
+</section>
+{% endif %}
 {% endblock %}

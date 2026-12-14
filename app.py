@@ -9,6 +9,7 @@ import hmac
 import os
 import re
 import secrets
+import threading
 import time
 from functools import wraps
 
@@ -565,6 +566,74 @@ def theme_icon(color):
 @login_required
 def settings():
     return render_template("settings.html", swatches=THEME_SWATCHES, page="settings")
+
+
+# ---------- deleting your own account ----------
+
+def delete_account(u):
+    """Delete someone's account and their data: their requests, their Minecraft name on the whitelists and in the
+    "seen" lists and join history, and an unaccepted Tailscale invite. Servers and worlds are shared, so they stay.
+    Returns a note for the owner about anything left to do by hand."""
+    conn = db()
+    name = (u["mc_name"] or "").strip()
+    conn.execute("DELETE FROM requests WHERE user_id = ?", (u["id"],))
+    if name:
+        conn.execute("DELETE FROM seen WHERE name = ? COLLATE NOCASE", (name,))
+        conn.execute("DELETE FROM events WHERE kind = 'join' AND text = ?", ("%s joined" % name,))
+    conn.execute("UPDATE servers SET started_by = NULL WHERE started_by = ?", (u["username"],))
+    conn.execute("DELETE FROM users WHERE id = ?", (u["id"],))
+    conn.commit()
+    avatars.forget(u["id"])
+    note = ""
+    if u["ts_accepted"]:
+        note = (" They still have the Unraid machine shared in Tailscale: remove it under Machines, Share, in the "
+                "Tailscale admin console.")
+    elif u["ts_invite_id"] and tailscale.configured():
+        tailscale.delete_invite(u["ts_invite_id"])
+    if name and u["access"] == "approved":
+        threading.Thread(target=games.whitelist_live, args=(name,), kwargs={"add": False}, daemon=True).start()
+    return note
+
+
+def _tell_owner_deleted(username, email, app_label, extra=""):
+    """In the background: take them off the invite app's list for this app, and send the owner a Pushover note."""
+    def run():
+        revoked = access_mod.revoke(username, email)
+        if not pushover.configured():
+            return
+        text = "%s deleted their %s account and everything they kept in it." % (username, app_label)
+        if revoked is True:
+            text += " They're off the %s access list, so coming back needs a new invite." % app_label
+        elif revoked is False:
+            text += " Couldn't take them off the %s access list in the invite app. Remove them there." % app_label
+        try:
+            pushover.send("Account deleted: %s" % username, text + extra)
+        except pushover.PushoverError as e:
+            print("account deleted notice failed: %s" % e, flush=True)
+    threading.Thread(target=run, daemon=True).start()
+
+
+@app.route("/account/delete", methods=["GET", "POST"])
+@login_required
+def account_delete():
+    u = current_user()
+    if u["is_admin"]:
+        return message("This is the owner's account", "The server owner's account runs Games, so it can't be "
+                       "deleted here.", 400)
+    if request.method == "GET":
+        n = db().execute("SELECT COUNT(*) FROM requests WHERE user_id = ?", (u["id"],)).fetchone()[0]
+        return render_template("delete_account.html", requests=n, page="settings")
+    if request.form.get("confirm", "").strip().lower() != "delete":
+        flash("Type DELETE to confirm.")
+        return redirect(url_for("account_delete"))
+    username, email = u["username"], u["email"]
+    note = delete_account(u)
+    session.clear()
+    _tell_owner_deleted(username, email, "Games", note)
+    body, code = message("Your account is deleted", "Your Games account is gone and you're off the server whitelists. "
+                         "Your Plex account and the other apps on %s aren't affected." % APP_NAME)
+    # Also clear what this browser kept offline (downloads, saved pages, the service worker).
+    return body, code, {"Clear-Site-Data": '"cache", "storage"'}
 
 
 @app.route("/settings/color", methods=["POST"])

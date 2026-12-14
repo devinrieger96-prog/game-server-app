@@ -270,3 +270,7 @@ details.more[open] summary{margin-bottom:4px}
 }
 .notice.bad{border-color:rgba(255,155,155,.45)}.notice.bad>.ic{color:var(--red-text)}
 .keyline{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:12px}
+/* Delete my account */
+.dangercard{border-color:rgba(255,155,155,.3)}
+.deletelist{margin:0 0 14px;padding-left:20px;line-height:1.6}
+.deleteform{max-width:420px}

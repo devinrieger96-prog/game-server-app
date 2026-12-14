@@ -12,6 +12,12 @@ and this app creates, starts, stops, updates and backs them up through the Docke
   invite app allows them to use Games (`?app=games`), checked again every day.
 - **Getting set up** (one time): add your Minecraft username, ask to play (you get a Pushover message), and once
   approved, install Tailscale and accept the invite shown on the page.
+- **Delete my account** (*Settings*): after typing DELETE, a player's account goes with their requests, and their
+  Minecraft name comes off every whitelist (live on running servers), the seen-players lists and join history. An
+  unaccepted Tailscale invite is cancelled. Servers and worlds are shared, so they stay. With the access list on,
+  they also come off Games' list in the invite app (`DELETE ?app=games&…`), so coming back needs a new invite;
+  other apps and Plex aren't touched. You get a Pushover note if it's set up (it says if their Tailscale share
+  needs removing by hand). The owner's account can't be deleted.
 - **Servers**: each one shows if it's online, asleep, starting or crashed, who's on (from the game's own server
   list ping), the address to join with and a copy button. Approved players can **start a server that's asleep**.
   The cards update by themselves every few seconds.
