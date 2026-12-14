@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Delete my account · Games · {{ app_name }}{% endblock %}
+{% block content %}
+{% set me = current_user() %}
+<h1>Delete my account</h1>
+<section class="setcard dangercard">
+  <h2>Delete your Games account?</h2>
+  <p>This deletes your account for good. It can't be undone.</p>
+  <ul class="deletelist">
+    {% if me.mc_name %}<li>{{ me.mc_name }} comes off every server's whitelist, and out of the player lists</li>{% endif %}
+    {% if requests %}<li>Your {{ requests }} server request{{ '' if requests == 1 else 's' }}</li>{% endif %}
+    {% if me.ts_invite_url and not me.ts_accepted %}<li>Your Tailscale invite stops working</li>{% endif %}
+    <li>Your settings</li>
+  </ul>
+  <p class="muted">The servers and their worlds are shared, so what you built stays for everyone else. Your Plex account and the other apps on {{ app_name }} aren't affected. To use Games again later you'd need a new invite.</p>
+  <form method="post" action="{{ url_for('account_delete') }}" class="deleteform">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label>Type DELETE to confirm
+      <input name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" required pattern="[Dd][Ee][Ll][Ee][Tt][Ee]">
+    </label>
+    <div class="btnrow"><a class="btn ghost" href="{{ url_for('settings') }}">Cancel</a><button class="btn danger">Delete my account</button></div>
+  </form>
+</section>
+{% endblock %}

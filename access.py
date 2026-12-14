@@ -39,3 +39,17 @@ def allowed(username, email):
         return r.json().get("allowed") is True
     except ValueError:
         raise Unreachable("the invite app sent something unexpected")
+
+
+def revoke(username, email):
+    """Take this person off the invite app's list for this app (they deleted their account here), so signing in
+    again needs a new invite. Other apps' access stays. True when it worked, None when the list isn't used."""
+    if not enabled():
+        return None
+    try:
+        r = requests.delete(ACCESS_API_URL, params={"app": APP, "user": username or "", "email": email or ""},
+                            headers={"Authorization": "Bearer " + ACCESS_API_KEY, "Accept": "application/json"},
+                            timeout=TIMEOUT)
+    except requests.RequestException:
+        return False
+    return r.status_code == 200

@@ -80,3 +80,18 @@ def serve(key, thumb, name="", agent="plex-app"):
     resp = send_file(path, mimetype=kind, max_age=7 * 86400)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     return resp
+
+
+def forget(key):
+    """Delete the kept picture of `key` (someone who deleted their account)."""
+    safe = "".join(c for c in str(key) if c.isalnum() or c in "-_")[:40] or "x"
+    try:
+        names = os.listdir(AVATAR_DIR)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith(safe + "-"):
+            try:
+                os.remove(os.path.join(AVATAR_DIR, name))
+            except OSError:
+                pass
