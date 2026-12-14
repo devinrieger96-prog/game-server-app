@@ -28,10 +28,7 @@
   {% block header %}<header class="top">
     <a class="brand" href="{{ url_for('home') if user else '#' }}">
       <div class="logo" aria-hidden="true">{{ logo() }}</div>
-      <div>
-        <div class="brandname">{{ app_name }}</div>
-        <div class="brandsub">Games</div>
-      </div>
+      <div class="brandname">{{ app_name }}</div>
     </a>
     {% if user %}
     <nav class="topright">
