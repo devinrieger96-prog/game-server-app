@@ -1,15 +1,15 @@
 """Backups of each game server's files (the world, settings and mods), as .tar.gz files in /backups/<slug>.
 
 Made every day at BACKUP_HOUR (4 am) for servers that were played since their last backup, and kept for
-WORLD_BACKUP_KEEP (7) copies per server. While a server is running, Minecraft is told to write everything to disk
-and pause saving until the copy is made, so the copy is never half-written."""
+WORLD_BACKUP_KEEP (7) copies per server. While a Minecraft server is running, it's told to write everything to disk
+and pause saving until the copy is made, so the copy is never half-written. Terraria is told to save first;
+Valheim saves to a new file and swaps it in, so its files are always whole."""
 import datetime as dt
 import glob
 import logging
 import os
 import shutil
 import tarfile
-import time
 
 import dockerapi
 import games
@@ -56,11 +56,10 @@ def run(s, why="manual"):
     stamp = dt.datetime.now().strftime("%Y-%m-%d-%H%M")
     path = os.path.join(folder(s), "%s-%s.tar.gz" % (s["slug"], stamp))
     live = _running(s)
+    after = None
     if live:
         try:
-            games.rcon(s, "save-off")
-            games.rcon(s, "save-all flush")
-            time.sleep(3)
+            after = games.save_now(s)
         except dockerapi.DockerError as e:
             log.warning("couldn't pause saving on %s: %s", s["name"], e)
             live = False
@@ -74,9 +73,9 @@ def run(s, why="manual"):
                         filter=lambda ti: None if ti.name.endswith(("session.lock", ".tmp")) else ti)
         os.replace(tmp, path)
     finally:
-        if live:
+        if live and after:
             try:
-                games.rcon(s, "save-on")
+                after()
             except dockerapi.DockerError:
                 pass
         if os.path.exists(path + ".part"):

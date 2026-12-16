@@ -5,14 +5,25 @@
 <a class="backlink small" href="{{ url_for('manage') if new else url_for('server_page', sid=sid) }}">← {{ 'Manage' if new else s.name }}</a>
 <h1>{{ 'New server' if new else 'Settings for ' ~ s.name }}</h1>
 {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
-<form method="post" class="tile srvform" data-busy="{{ 'Setting up…' if new else 'Saving…' }}">
+{% set game = s.game or 'minecraft' %}
+<form method="post" class="tile srvform" data-busy="{{ 'Setting up…' if new else 'Saving…' }}" data-game="{{ game }}">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="game" value="{{ game }}">
+  {% if new %}
+  <fieldset class="kinds games">
+    <legend>Game</legend>
+    {% for k, n, d in game_list %}
+    <a class="kind{{ ' on' if game == k }}" href="{{ url_for('server_new', game=k) }}"{% if game == k %} aria-current="true"{% endif %}><span class="radio" aria-hidden="true"></span><span><strong>{{ n }}</strong><small>{{ d }}</small></span></a>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
   <div class="grid2">
     <label>Name<input name="name" value="{{ s.name or '' }}" maxlength="40" required placeholder="e.g. Survival"></label>
-    <label>Port <span class="muted small">(players add it to the address)</span><input name="port" type="number" min="1025" max="65535" value="{{ s.port }}"></label>
+    <label>Port <span class="muted small">{{ '(and the next one: Valheim uses two)' if game == 'valheim' else '(players add it to the address)' }}</span><input name="port" type="number" min="1025" max="65535" value="{{ s.port }}"></label>
   </div>
   <label>Description <span class="muted small">(shown to players, optional)</span><input name="about" value="{{ s.about or '' }}" maxlength="300" placeholder="e.g. Our main world. Be nice."></label>
 
+  {% if game == 'minecraft' %}
   <fieldset class="kinds">
     <legend>Type</legend>
     {% for k, n, d in kinds %}
@@ -39,17 +50,50 @@
   <div class="checks2">
     <label class="check"><input type="checkbox" name="whitelist" {{ checked('whitelist') }}> Whitelist: only approved players can join</label>
     <label class="check"><input type="checkbox" name="pvp" {{ checked('pvp') }}> Players can hurt each other (PvP)</label>
+  </div>
+  {% else %}
+  <div class="grid2">
+    <label>World name <span class="muted small">(changing it starts a new world)</span><input name="world" value="{{ s.world or '' }}" maxlength="30" pattern="[A-Za-z0-9_\-]{1,30}" placeholder="{{ (s.name or 'World')|replace(' ', '') or 'World' }}"></label>
+    <label>Password <span class="muted small">({{ 'at least 5 characters' if game == 'valheim' else 'optional' }}; approved players see it)</span><input name="password" value="{{ s.password or '' }}" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  </div>
+  {% if game == 'valheim' %}
+  <div class="grid3">
+    <label>World preset<select name="preset">{% for k, n in presets %}<option value="{{ k }}" {{ 'selected' if s.difficulty == k }}>{{ n }}</option>{% endfor %}</select></label>
+    <label>Memory limit (GB)<input name="memory_gb" type="number" step="0.5" min="1" max="{{ max_memory }}" value="{{ s.memory_gb }}"></label>
+    <label>Sleep after (minutes empty)<input name="idle_minutes" type="number" min="0" max="1440" value="{{ s.idle_minutes }}"></label>
+  </div>
+  <p class="small muted">Valheim takes up to 10 players and wants 4 to 8 GB. The first start downloads the server (about 1 GB), so give it a few minutes. Sleep 0 = never sleep.</p>
+  {% else %}
+    <div class="grid3">
+      <label>World size <span class="muted small">(new worlds)</span><select name="world_size">{% for k, n in sizes %}<option value="{{ k }}" {{ 'selected' if (s.world_size or 'medium') == k }}>{{ n }}</option>{% endfor %}</select></label>
+      <label>Difficulty <span class="muted small">(new worlds)</span><select name="tdifficulty">{% for k, n in tdifficulties %}<option value="{{ k }}" {{ 'selected' if s.difficulty == k }}>{{ n }}</option>{% endfor %}</select></label>
+      <label>Terraria version<input name="tversion" value="{{ s.version or 'LATEST' }}" maxlength="20" placeholder="LATEST or e.g. 1.4.4.9"></label>
+    </div>
+    <div class="grid3">
+      <label>Memory limit (GB)<input name="memory_gb" type="number" step="0.5" min="1" max="{{ max_memory }}" value="{{ s.memory_gb }}"></label>
+      <label>Max players<input name="max_players" type="number" min="1" max="200" value="{{ s.max_players }}"></label>
+      <label>Sleep after (minutes empty)<input name="idle_minutes" type="number" min="0" max="1440" value="{{ s.idle_minutes }}"></label>
+    </div>
+    <div class="grid2">
+      <label>Message when joining<input name="motd" value="{{ s.motd or '' }}" maxlength="120"></label>
+      <label>Seed <span class="muted small">(new worlds only)</span><input name="seed" value="{{ s.seed or '' }}" maxlength="64"></label>
+    </div>
+    <p class="small muted">Players need the same Terraria version as the server, so LATEST is easiest: it follows the newest release. Plain Terraria is happy with 1 to 2 GB; large worlds want 3. Sleep 0 = never sleep.</p>
+  {% endif %}
+  {% endif %}
+
+  <div class="checks2">
     <label class="check"><input type="checkbox" name="daily_backup" {{ checked('daily_backup') }}> Back up the world every day</label>
     <label class="check"><input type="checkbox" name="hidden" {{ checked('hidden') }}> Only I can see it (for testing)</label>
     {% if new %}<label class="check"><input type="checkbox" name="start" checked> Start it straight away</label>{% endif %}
   </div>
   <details class="more">
     <summary>More</summary>
-    <div class="grid2">
+    {% if game == 'minecraft' %}<div class="grid2">
       <label>More whitelisted players <span class="muted small">(one per line, without accounts here)</span><textarea name="extra_players" rows="3">{{ s.extra_players or '' }}</textarea></label>
       <label>Operators <span class="muted small">(one per line; you're always one)</span><textarea name="ops" rows="3">{{ s.ops or '' }}</textarea></label>
-    </div>
-    <label>Extra container settings <span class="muted small">(NAME=value lines, see the itzg/minecraft-server docs)</span><textarea name="extra_env" rows="3" placeholder="VIEW_DISTANCE=12">{{ s.extra_env or '' }}</textarea></label>
+    </div>{% endif %}
+    <label>Extra container settings <span class="muted small">(NAME=value lines, see the {{ {'valheim': 'valheim-server', 'terraria': 'terraria-docker'}.get(game, 'itzg/minecraft-server') }} docs)</span><textarea name="extra_env" rows="3" placeholder="{{ {'valheim': 'SERVER_ARGS=-modifier raids none', 'terraria': 'NPCSTREAM=30'}.get(game, 'VIEW_DISTANCE=12') }}">{{ s.extra_env or '' }}</textarea></label>
   </details>
   <div><button class="btn big">{{ 'Create Server' if new else 'Save' }}</button></div>
 </form>

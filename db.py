@@ -75,6 +75,10 @@ def init_db():
             started_at REAL,
             started_by TEXT,
             restart_count INTEGER NOT NULL DEFAULT 0,
+            game TEXT NOT NULL DEFAULT 'minecraft',   -- minecraft / valheim / terraria
+            password TEXT NOT NULL DEFAULT '',        -- Valheim and Terraria: what players type to join
+            world TEXT NOT NULL DEFAULT '',           -- Valheim and Terraria: the world's file name
+            world_size TEXT NOT NULL DEFAULT 'medium',  -- Terraria: small / medium / large (new worlds only)
             created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS seen (
@@ -112,8 +116,20 @@ def init_db():
         CREATE INDEX IF NOT EXISTS attempts_idx ON attempts (who, kind, at);
         """
     )
+    _add_columns(conn, "servers", [
+        ("game", "TEXT NOT NULL DEFAULT 'minecraft'"), ("password", "TEXT NOT NULL DEFAULT ''"),
+        ("world", "TEXT NOT NULL DEFAULT ''"), ("world_size", "TEXT NOT NULL DEFAULT 'medium'"),
+    ])
     conn.commit()
     conn.close()
+
+
+def _add_columns(conn, table, cols):
+    """Columns added after a table was first made (CREATE TABLE IF NOT EXISTS leaves old tables as they were)."""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(%s)" % table)}
+    for name, decl in cols:
+        if name not in have:
+            conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, name, decl))
 
 
 def get_setting(key, default=None):

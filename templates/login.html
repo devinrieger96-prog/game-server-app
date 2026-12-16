@@ -8,7 +8,7 @@
   <div class="biglogo" aria-hidden="true">{{ logo() }}</div>
   <h1 class="welcomename">{{ app_name }}</h1>
   <h2>Welcome to Games</h2>
-  <p class="muted">Play Minecraft with friends on {{ app_name }}. See which servers are up and who's on, wake one that's asleep, and get the address to join with. Sign in with the Plex account you use for {{ app_name }}.</p>
+  <p class="muted">Play Minecraft, Valheim and Terraria with friends on {{ app_name }}. See which servers are up and who's on, wake one that's asleep, and get the address to join with. Sign in with the Plex account you use for {{ app_name }}.</p>
   {% if not configured %}<p class="err">This app isn't set up yet: PLEX_TOKEN is missing on the container.</p>{% endif %}
   <form method="post" action="{{ url_for('login_start') }}" data-busy="Opening Plex…">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">

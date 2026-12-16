@@ -1,5 +1,6 @@
-"""Game servers: each one is its own Docker container made from the itzg/minecraft-server image, with its files
-in /servers/<slug>/data (the same folder on the host is mounted into the game's container as /data).
+"""Game servers: each one is its own Docker container, with its files in /servers/<slug>/data (the same folder on
+the host is mounted into the game's container). Minecraft servers are made from itzg/minecraft-server, Valheim
+from the community valheim-server image and Terraria from passivelemon/terraria-docker.
 
 The panel keeps what each server should look like in its database. The container is made from that, and its
 "spec" label holds a fingerprint of it, so when a setting, the whitelist or the image changes, the container is
@@ -20,11 +21,33 @@ log = logging.getLogger("games")
 
 SERVERS_DIR = os.environ.get("SERVERS_DIR", "/servers")
 IMAGE = os.environ.get("MC_IMAGE", "itzg/minecraft-server").strip()
+VALHEIM_IMAGE = os.environ.get("VALHEIM_IMAGE", "ghcr.io/community-valheim-tools/valheim-server").strip()
+TERRARIA_IMAGE = os.environ.get("TERRARIA_IMAGE", "passivelemon/terraria-docker").strip()
 SERVER_HOST = os.environ.get("SERVER_HOST", "192.168.3.5").strip()   # Unraid's LAN address
 CF_API_KEY = os.environ.get("CF_API_KEY", "").strip()
 PREFIX = "mc-"
 LABEL = "game-server-app.server"
 FIRST_PORT = int(os.environ.get("FIRST_PORT", "25565") or 25565)
+
+# The games the panel can run. first_port: where new servers' ports start. stop_wait: seconds a server gets to
+# save and shut down before Docker kills it. console: commands can be run on it from Manage.
+GAMES = {
+    "minecraft": {"name": "Minecraft", "prefix": "mc-", "first_port": FIRST_PORT, "stop_wait": 60, "console": True,
+                  "about": "Java Edition: plain, Paper, modded or a whole modpack", "memory": 4},
+    "valheim": {"name": "Valheim", "prefix": "valheim-",
+                "first_port": int(os.environ.get("VALHEIM_FIRST_PORT", "2456") or 2456), "stop_wait": 120,
+                "console": False, "about": "Viking survival for up to 10 players", "memory": 6},
+    "terraria": {"name": "Terraria", "prefix": "terraria-",
+                 "first_port": int(os.environ.get("TERRARIA_FIRST_PORT", "7777") or 7777), "stop_wait": 60,
+                 "console": True, "about": "2D digging, building and boss fights", "memory": 2},
+}
+GAME_LIST = [(k, g["name"], g["about"]) for k, g in GAMES.items()]
+# Valheim's world presets (the in-game "world modifiers" presets) and Terraria's world difficulties.
+VALHEIM_PRESETS = [("normal", "Normal"), ("casual", "Casual"), ("easy", "Easy"), ("hard", "Hard"),
+                   ("hardcore", "Hardcore"), ("immersive", "Immersive"), ("hammer", "Hammer (build freely)")]
+TERRARIA_DIFFICULTIES = [("classic", "Classic"), ("expert", "Expert"), ("master", "Master"), ("journey", "Journey")]
+TERRARIA_SIZES = [("small", "Small"), ("medium", "Medium"), ("large", "Large")]
+WORLD_NAME = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
 
 KINDS = [
     ("PAPER", "Paper", "Vanilla Minecraft that runs faster, and takes plugins"),
@@ -51,8 +74,28 @@ def lock(server_id):
     return _locks.setdefault(server_id, threading.Lock())
 
 
+def game_of(s):
+    g = s["game"] if "game" in s.keys() else None
+    return g if g in GAMES else "minecraft"
+
+
+def game_name(s):
+    return GAMES[game_of(s)]["name"]
+
+
 def container_name(s):
-    return PREFIX + s["slug"]
+    return GAMES[game_of(s)]["prefix"] + s["slug"]
+
+
+def ports_of(s):
+    """The host ports a server takes: Valheim uses its port and the next one (Steam's query port)."""
+    p = int(s["port"])
+    return {p, p + 1} if game_of(s) == "valheim" else {p}
+
+
+def world_name(s):
+    w = (s["world"] if "world" in s.keys() else "") or ""
+    return w or (re.sub(r"[^A-Za-z0-9]", "", s["name"] or "")[:30] or "World")
 
 
 def data_dir(s):
@@ -103,6 +146,12 @@ def java_for(s):
 
 
 def image_for(s):
+    g = game_of(s)
+    if g == "valheim":
+        return VALHEIM_IMAGE + ":latest"   # the image downloads the newest Valheim server itself
+    if g == "terraria":
+        v = (s["version"] or "LATEST").strip()
+        return "%s:%s" % (TERRARIA_IMAGE, "latest" if v.upper() == "LATEST" else "terraria-" + v)
     return "%s:%s" % (IMAGE, java_for(s))
 
 
@@ -114,6 +163,49 @@ def whitelist_names(conn):
 def admin_names(conn):
     return [r["mc_name"] for r in conn.execute(
         "SELECT mc_name FROM users WHERE is_admin = 1 AND mc_name IS NOT NULL AND mc_name != ''")]
+
+
+def _extra_env(s, env, keep=("UID", "GID")):
+    for line in (s["extra_env"] or "").splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.split("=", 1)
+            k = k.strip()
+            if re.match(r"^[A-Z_][A-Z0-9_]*$", k) and k not in keep:
+                env[k] = v.strip()
+    return env
+
+
+def _valheim_env(s):
+    env = {
+        "SERVER_NAME": s["name"], "WORLD_NAME": world_name(s), "SERVER_PASS": s["password"],
+        "SERVER_PORT": str(s["port"]), "SERVER_PUBLIC": "false",   # not on the public list: friends come in by address
+        "PUID": os.environ.get("PUID", "99"), "PGID": os.environ.get("PGID", "100"),
+        "TZ": os.environ.get("TZ", "UTC"),
+        "BACKUPS": "false",          # the panel makes its own backups
+        "STATUS_HTTP": "false", "SUPERVISOR_HTTP": "false",
+    }
+    if s["difficulty"] in dict(VALHEIM_PRESETS) and s["difficulty"] != "normal":
+        env["SERVER_ARGS"] = "-preset %s" % s["difficulty"]
+    return _extra_env(s, env, keep=("PUID", "PGID", "SERVER_PORT"))
+
+
+def _terraria_env(s):
+    env = {
+        "WORLDNAME": world_name(s),
+        # Makes the world on the first start (and is ignored once it exists): 1 small, 2 medium, 3 large.
+        "AUTOCREATE": {"small": "1", "medium": "2", "large": "3"}.get(s["world_size"], "2"),
+        "DIFFICULTY": str(dict(zip([k for k, _ in TERRARIA_DIFFICULTIES], range(4))).get(s["difficulty"], 0)),
+        "MAXPLAYERS": str(s["max_players"]), "PORT": "7777",
+        "PUID": os.environ.get("PUID", "99"), "PGID": os.environ.get("PGID", "100"),
+        "TZ": os.environ.get("TZ", "UTC"),
+    }
+    if s["password"]:
+        env["PASSWORD"] = s["password"]
+    if s["motd"]:
+        env["MOTD"] = s["motd"]
+    if s["seed"]:
+        env["SEED"] = s["seed"]
+    return _extra_env(s, env, keep=("PUID", "PGID", "PORT"))
 
 
 def _env(s, conn):
@@ -148,33 +240,60 @@ def _env(s, conn):
     ops = sorted(set(admin_names(conn) + lines(s["ops"])), key=str.lower)
     if ops:
         env.update(OPS=",".join(ops), EXISTING_OPS_FILE="SYNCHRONIZE")
-    for line in (s["extra_env"] or "").splitlines():
-        if "=" in line and not line.strip().startswith("#"):
-            k, v = line.split("=", 1)
-            k = k.strip()
-            if re.match(r"^[A-Z_][A-Z0-9_]*$", k) and k not in ("UID", "GID"):
-                env[k] = v.strip()
-    return env
+    return _extra_env(s, env)
 
 
 def spec(s, conn):
-    env = _env(s, conn)
-    mem_limit = int((float(s["memory_gb"]) * 1.25 + 1) * 1024 ** 3)
+    g = game_of(s)
+    root = "%s/%s" % (host_servers_dir(), s["slug"])
+    if g == "valheim":
+        env = _valheim_env(s)
+        # Valheim tells clients its own port, so the ports inside and outside the container are the same.
+        ports = {"%d/udp" % p: [{"HostPort": str(p)}] for p in sorted(ports_of(s))}
+        # /opt/valheim keeps the downloaded server (about 1 GB), so a remade container doesn't download it again.
+        binds = ["%s/data:/config" % root, "%s/server:/opt/valheim" % root]
+        mem_limit = int(float(s["memory_gb"]) * 1024 ** 3)
+        tty = False
+        body_entry = None
+    elif g == "terraria":
+        env = _terraria_env(s)
+        ports = {"7777/tcp": [{"HostPort": str(s["port"])}]}
+        binds = ["%s/data:/opt/terraria/config" % root]
+        # The image makes a "terraria" user with PUID/PGID, but stops if that group id is already taken (100 is
+        # "users" in Debian, and Unraid's PGID is 100). Rename what's there first, then run the image's own start.
+        body_entry = ["/bin/sh", "-c",
+                      'g=$(getent group "$PGID" | cut -d: -f1); [ -n "$g" ] && [ "$g" != terraria ] && groupmod -n terraria "$g"; '
+                      'u=$(getent passwd "$PUID" | cut -d: -f1); [ -n "$u" ] && [ "$u" != terraria ] && usermod -l terraria "$u"; '
+                      'exec /opt/terraria/entrypoint.sh']
+        mem_limit = int(float(s["memory_gb"]) * 1024 ** 3)
+        tty = False
+    else:
+        body_entry = None
+        env = _env(s, conn)
+        ports = {"25565/tcp": [{"HostPort": str(s["port"])}]}
+        binds = ["%s/data:/data" % root]
+        mem_limit = int((float(s["memory_gb"]) * 1.25 + 1) * 1024 ** 3)
+        tty = True   # the Minecraft image's console wants this
     body = {
         "Image": image_for(s),
         "Env": ["%s=%s" % kv for kv in sorted(env.items())],
-        "Tty": True, "OpenStdin": True,   # the image's console wants these
-        "ExposedPorts": {"25565/tcp": {}},
+        "Tty": tty, "OpenStdin": tty,
+        "ExposedPorts": {k: {} for k in ports},
         "Labels": {LABEL: str(s["id"]), "game-server-app.name": s["name"],
                    "net.unraid.docker.icon": "https://raw.githubusercontent.com/devinrieger96-prog/game-server-app/main/static/icon.png"},
         "HostConfig": {
-            "Binds": ["%s/%s/data:/data" % (host_servers_dir(), s["slug"])],
-            "PortBindings": {"25565/tcp": [{"HostPort": str(s["port"])}]},
+            "Binds": binds,
+            "PortBindings": ports,
             "RestartPolicy": {"Name": "on-failure", "MaximumRetryCount": 3},
             "Memory": mem_limit,
             "LogConfig": {"Type": "json-file", "Config": {"max-size": "20m", "max-file": "2"}},
         },
     }
+    if g != "minecraft":   # (kept out of Minecraft's spec, so its existing containers aren't made again)
+        body["StopTimeout"] = GAMES[g]["stop_wait"]
+        if body_entry:
+            body["Entrypoint"] = body_entry
+        body["Labels"]["game-server-app.game"] = g
     fp = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
     body["Labels"]["game-server-app.spec"] = fp
     return body, fp
@@ -201,7 +320,7 @@ def _ensure_container(s, conn, force_pull=False):
     image = body["Image"]
     have = dockerapi.image_id(image)
     if not have or force_pull:
-        _set(s["id"], busy="Downloading Minecraft")
+        _set(s["id"], busy="Downloading %s" % game_name(s))
         dockerapi.pull(image)
         have = dockerapi.image_id(image)
     c = dockerapi.inspect(name)
@@ -209,14 +328,18 @@ def _ensure_container(s, conn, force_pull=False):
         return False
     if c:
         if (c.get("State") or {}).get("Running"):
-            dockerapi.stop(name)
+            dockerapi.stop(name, wait=GAMES[game_of(s)]["stop_wait"])
         dockerapi.remove(name)
     os.makedirs(data_dir(s), exist_ok=True)
-    try:
-        os.chown(os.path.join(SERVERS_DIR, s["slug"]), int(os.environ.get("PUID", "99")), int(os.environ.get("PGID", "100")))
-        os.chown(data_dir(s), int(os.environ.get("PUID", "99")), int(os.environ.get("PGID", "100")))
-    except OSError:
-        pass
+    folders = [os.path.join(SERVERS_DIR, s["slug"]), data_dir(s)]
+    if game_of(s) == "valheim":
+        folders.append(os.path.join(SERVERS_DIR, s["slug"], "server"))
+        os.makedirs(folders[-1], exist_ok=True)
+    for f in folders:
+        try:
+            os.chown(f, int(os.environ.get("PUID", "99")), int(os.environ.get("PGID", "100")))
+        except OSError:
+            pass
     dockerapi.create(name, body)
     _set(s["id"], restart_count=0)
     return bool(c)
@@ -273,7 +396,7 @@ def stop(sid, by, kind="stop", text=None):
         try:
             s = get(conn, sid)
             _set(sid, want="stopped")
-            dockerapi.stop(container_name(s))
+            dockerapi.stop(container_name(s), wait=GAMES[game_of(s)]["stop_wait"])
             event(sid, kind, text or "Stopped by %s" % by)
         finally:
             conn.close()
@@ -287,7 +410,7 @@ def restart(sid, by):
         try:
             s = get(conn, sid)
             _set(sid, want="stopped")
-            dockerapi.stop(container_name(s))
+            dockerapi.stop(container_name(s), wait=GAMES[game_of(s)]["stop_wait"])
             _ensure_container(s, conn)
             _set(sid, busy="Starting")
             dockerapi.start(container_name(s))
@@ -353,15 +476,37 @@ def delete(sid, keep_files=True):
 
 
 def rcon(s, command):
-    """Run a console command on a running server and return its answer."""
+    """Run a console command on a running server and return its answer. Terraria's console has no way to answer
+    back, so its answer shows in the log; Valheim's server has no console."""
+    g = game_of(s)
+    if g == "terraria":
+        return dockerapi.exec_run(container_name(s), ["inject", command])
+    if g == "valheim":
+        raise dockerapi.DockerError("Valheim servers don't take console commands.")
     return dockerapi.exec_run(container_name(s), ["rcon-cli", command])
+
+
+def save_now(s):
+    """Before a backup of a running server: have the game write everything to disk. Returns a function that
+    undoes anything that needs undoing afterwards."""
+    g = game_of(s)
+    if g == "minecraft":
+        rcon(s, "save-off")
+        rcon(s, "save-all flush")
+        time.sleep(3)
+        return lambda: rcon(s, "save-on")
+    if g == "terraria":
+        rcon(s, "save")
+        time.sleep(5)
+    # Valheim saves by itself every 30 minutes (and writes a new file, then swaps it in), so a copy is safe.
+    return lambda: None
 
 
 def whitelist_live(name, add=True):
     """Add or take someone off the whitelist of every running server now (the settings catch up on next start)."""
     conn = connect()
     try:
-        rows = conn.execute("SELECT * FROM servers WHERE whitelist = 1").fetchall()
+        rows = conn.execute("SELECT * FROM servers WHERE whitelist = 1 AND game = 'minecraft'").fetchall()
     finally:
         conn.close()
     for s in rows:
@@ -376,11 +521,22 @@ def whitelist_live(name, add=True):
             log.warning("whitelist change on %s failed: %s", s["name"], e)
 
 
-def next_port(conn):
-    used = {r["port"] for r in conn.execute("SELECT port FROM servers")}
-    p = FIRST_PORT
-    while p in used:
-        p += 1
+def used_ports(conn, but=None):
+    """{port: server name} for every port the servers take (but one server, when editing it)."""
+    used = {}
+    for r in conn.execute("SELECT * FROM servers"):
+        if r["id"] != but:
+            for p in ports_of(r):
+                used[p] = r["name"]
+    return used
+
+
+def next_port(conn, game="minecraft"):
+    used = used_ports(conn)
+    p = GAMES.get(game, GAMES["minecraft"])["first_port"]
+    width = 2 if game == "valheim" else 1
+    while any(p + i in used for i in range(width)):
+        p += width
     return p
 
 
@@ -406,6 +562,8 @@ def status(s):
 
 def ping_target(s, c):
     """Where to ask the server who's online: its address on Docker's network, else Unraid's LAN address."""
+    if game_of(s) != "minecraft":
+        return SERVER_HOST, s["port"]
     nets = ((c or {}).get("NetworkSettings") or {}).get("Networks") or {}
     for n in nets.values():
         if n.get("IPAddress"):
@@ -418,6 +576,19 @@ def view(s, conn=None):
     key, label = status(s)
     st = STATE.get(s["id"]) or {}
     p = st.get("ping") or {}
+    g = game_of(s)
+    if g != "minecraft":
+        v = (p.get("version") or "")
+        if not v and g == "terraria" and (s["version"] or "LATEST") != "LATEST":
+            v = s["version"]
+        return {
+            "id": s["id"], "slug": s["slug"], "name": s["name"], "about": s["about"], "status": key, "label": label,
+            "game": g, "game_name": GAMES[g]["name"], "kind": GAMES[g]["name"], "version": v, "modpack": "",
+            "online": p.get("online", 0), "max": p.get("max") or (10 if g == "valheim" else s["max_players"]),
+            "names": p.get("names") or [], "port": s["port"], "idle": s["idle_minutes"], "hidden": s["hidden"],
+            "error": s["setup_error"], "memory": s["memory_gb"], "whitelist": 0, "password": s["password"],
+            "world": world_name(s), "console": GAMES[g]["console"],
+        }
     return {
         "id": s["id"], "slug": s["slug"], "name": s["name"], "about": s["about"], "status": key, "label": label,
         "kind": "" if (p.get("version") or "").startswith(KIND_NAMES.get(s["kind"], "?")) else KIND_NAMES.get(s["kind"], s["kind"]),
@@ -426,6 +597,7 @@ def view(s, conn=None):
         "modpack": s["modpack"], "online": p.get("online", 0), "max": p.get("max") or s["max_players"],
         "names": p.get("names") or [], "port": s["port"], "idle": s["idle_minutes"], "hidden": s["hidden"],
         "error": s["setup_error"], "memory": s["memory_gb"], "whitelist": s["whitelist"],
+        "game": "minecraft", "game_name": "Minecraft", "password": "", "world": "", "console": True,
     }
 
 

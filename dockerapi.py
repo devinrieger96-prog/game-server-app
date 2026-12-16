@@ -118,7 +118,7 @@ def start(name):
 
 
 def stop(name, wait=60):
-    """Stop gracefully: the Minecraft image saves the world when it gets SIGTERM. wait = seconds before a kill."""
+    """Stop gracefully: the game images save the world when they get SIGTERM. wait = seconds before a kill."""
     status, raw, _ = _request("POST", "/containers/%s/stop?t=%d" % (urllib.parse.quote(name), wait), timeout=wait + 30)
     if status in (304, 404):
         return
@@ -182,8 +182,15 @@ def _demux(raw):
     return ANSI.sub("", raw.decode("utf-8", "replace"))
 
 
-def logs(name, tail=200):
-    status, raw, _ = _request("GET", "/containers/%s/logs?stdout=1&stderr=1&tail=%d" % (urllib.parse.quote(name), tail))
+def logs(name, tail=200, since=None, timestamps=False):
+    """The container's log. since = a Unix time (only lines from then on); timestamps puts each line's time
+    (RFC 3339, UTC) in front of it."""
+    q = "stdout=1&stderr=1&tail=%d" % tail
+    if since:
+        q += "&since=%d" % int(since)
+    if timestamps:
+        q += "&timestamps=1"
+    status, raw, _ = _request("GET", "/containers/%s/logs?%s" % (urllib.parse.quote(name), q))
     _check(status, raw, "Logs")
     return _demux(raw)
 

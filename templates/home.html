@@ -11,10 +11,10 @@
     <li class="{{ 'done' if me.mc_name }}">
       <div class="stepnum">{{ icon('check') if me.mc_name else '1' }}</div>
       <div class="stepbody">
-        <h3>Your Minecraft username</h3>
+        <h3>Your Minecraft username{% if other_games %} <span class="muted small">(only if you play Minecraft)</span>{% endif %}</h3>
         {% if me.mc_name %}<p class="muted">You're <strong>{{ me.mc_name }}</strong>. <a href="{{ url_for('settings') }}#minecraft">Change</a></p>
         {% else %}
-        <p class="muted">The name you play Minecraft: Java Edition with, so you can be let onto the servers.</p>
+        <p class="muted">The name you play Minecraft: Java Edition with, so you can be let onto the Minecraft servers.{% if other_games %} Valheim and Terraria don't need it: their servers have a password, shown once you're in.{% endif %}</p>
         <form method="post" action="{{ url_for('set_mc_name') }}" class="rowform">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}">
           <input name="mc_name" placeholder="e.g. Steve_123" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" required autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -27,13 +27,13 @@
       <div class="stepnum">{{ icon('check') if me.access == 'approved' else '2' }}</div>
       <div class="stepbody">
         <h3>Ask {{ owner }} to let you in</h3>
-        {% if me.access == 'approved' %}<p class="muted">You're approved and on every server's whitelist.</p>
+        {% if me.access == 'approved' %}<p class="muted">You're approved{% if me.mc_name %} and on every Minecraft server's whitelist{% endif %}.</p>
         {% elif me.access == 'requested' %}<p class="muted"><span class="pill pending">Waiting</span> {{ owner }} has been told and will approve you soon. This page shows the next step once that's done.</p>
         {% else %}
         <p class="muted">{{ owner }} gets a notification and adds you to the servers.</p>
         <form method="post" action="{{ url_for('request_access') }}" data-busy="Asking…">
           <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-          <button class="btn" {{ 'disabled' if not me.mc_name }}>Ask to Play</button>
+          <button class="btn" {{ 'disabled' if not me.mc_name and not other_games }}>Ask to Play</button>
         </form>
         {% endif %}
       </div>
@@ -47,7 +47,7 @@
         <ol class="substeps">
           <li>Install Tailscale on the computer you play on: <a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a>. Make a free account when it asks (Google, Microsoft or Apple sign-in is fine).</li>
           <li>{% if me.ts_invite_url %}Accept {{ owner }}'s invite: <a class="btn sm" href="{{ me.ts_invite_url }}" target="_blank" rel="noopener">{{ icon('link') }}Open My Invite</a>{% if me.email %} <span class="small muted">(it's in your email too)</span>{% endif %}{% else %}Accept the invite {{ owner }} sends you. It shows up here and in your email.{% endif %}</li>
-          <li>Keep Tailscale turned on while you play. In Minecraft, pick <em>Multiplayer</em>, then <em>Add Server</em>, and paste the server address from below.</li>
+          <li>Keep Tailscale turned on while you play, and join with the address on a server below (each one says how).</li>
         </ol>
         {% else %}<p class="muted small">This opens up once {{ owner }} approves you.</p>{% endif %}
       </div>
@@ -62,10 +62,10 @@
 
 <section class="tile" id="ask">
   <h2>Want something else?</h2>
-  <p class="muted">Ask for another server: a new world, a different version, or a modpack (from <a href="https://modrinth.com/modpacks" target="_blank" rel="noopener">Modrinth</a> or <a href="https://www.curseforge.com/minecraft/search?class=modpacks" target="_blank" rel="noopener">CurseForge</a>).</p>
+  <p class="muted">Ask for another server: a new world, another game (Minecraft, Valheim or Terraria), a different version, or a Minecraft modpack (from <a href="https://modrinth.com/modpacks" target="_blank" rel="noopener">Modrinth</a> or <a href="https://www.curseforge.com/minecraft/search?class=modpacks" target="_blank" rel="noopener">CurseForge</a>).</p>
   <form method="post" action="{{ url_for('game_request') }}" class="stack" data-busy="Sending…">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    <label>What would you like?<input name="what" maxlength="200" required placeholder="e.g. All the Mods 10, or a creative world on 1.21"></label>
+    <label>What would you like?<input name="what" maxlength="200" required placeholder="e.g. All the Mods 10, a Valheim world, or a large Terraria world"></label>
     <label>Anything else? <span class="muted">(optional)</span><input name="note" maxlength="1000" placeholder="Who'd play, a link to the modpack…"></label>
     <div><button class="btn">Send Request</button></div>
   </form>

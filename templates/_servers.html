@@ -1,4 +1,4 @@
-{% from "_icons.html" import icon %}
+{% from "_icons.html" import icon, game_icon %}
 {% set me = current_user() %}
 {% if not servers %}
 <section class="tile empty">
@@ -12,7 +12,7 @@
 {% for s in servers %}
 <article class="tile server st-{{ s.status }}" data-id="{{ s.id }}">
   <div class="shead">
-    <div class="sicon" aria-hidden="true">{{ icon('cube') }}</div>
+    <div class="sicon" aria-hidden="true">{{ game_icon(s.game) }}</div>
     <div class="stitle">
       <h2>{{ s.name }}{% if s.hidden %} <span class="tag">Only you</span>{% endif %}</h2>
       <div class="muted small">{{ [s.kind, s.version]|select|join(" · ") }}</div>
@@ -28,7 +28,7 @@
     {% elif s.sleeps_in is not none %}<div class="muted small">{{ icon('moon') }} Goes to sleep in {{ s.sleeps_in }} min if nobody joins</div>{% endif %}
   </div>
   {% elif s.status == 'starting' or s.status == 'busy' %}
-  <div class="muted small waiting"><span class="spinner"></span> {% if s.status == 'busy' %}{{ s.label }}{% else %}Minecraft is loading. This usually takes a minute or two{% if s.modpack %}, longer the first time a modpack installs{% endif %}.{% endif %}</div>
+  <div class="muted small waiting"><span class="spinner"></span> {% if s.status == 'busy' %}{{ s.label }}{% else %}{{ s.game_name }} is loading. This usually takes a minute or two{% if s.modpack %}, longer the first time a modpack installs{% endif %}.{% endif %}</div>
   {% elif s.status == 'crashed' %}
   <div class="errtext small">It stopped unexpectedly. {{ owner }} has been told{% if can_play(me) %}; you can try starting it again{% endif %}.</div>
   {% elif s.status == 'failed' %}
@@ -45,7 +45,11 @@
       <code>{{ s.address }}</code>
       <button class="iconbtn" type="button" data-copy="{{ s.address }}" title="Copy the address" aria-label="Copy the address">{{ icon('copy') }}</button>
     </div>
+    {% if s.password %}<div class="pw small"><span class="muted">Password</span> <code>{{ s.password }}</code><button class="iconbtn" type="button" data-copy="{{ s.password }}" title="Copy the password" aria-label="Copy the password">{{ icon('copy') }}</button></div>{% endif %}
     {% if me.is_admin and s.lan %}<div class="small muted">At home: {{ s.lan }}</div>{% endif %}
+    <p class="joinhow muted">{% if s.game == 'valheim' %}In Valheim: <em>Start Game</em>, pick your character, then <em>Join Game</em>, <em>Add Server</em>, paste the address and type the password.
+    {%- elif s.game == 'terraria' %}In Terraria: <em>Multiplayer</em>, <em>Join via IP</em>, pick your character, type <strong>{{ s.host }}</strong> as the IP and <strong>{{ s.port }}</strong> as the port{% if s.password %}, then the password{% endif %}.
+    {%- else %}In Minecraft: <em>Multiplayer</em>, <em>Add Server</em>, and paste the address.{% endif %}</p>
     {% else %}
     <div class="small muted">{{ 'Pick the Unraid machine under Tailscale in Manage to show the address.' if me.is_admin else owner ~ " hasn't finished setting up the address yet." }}</div>
     {% endif %}

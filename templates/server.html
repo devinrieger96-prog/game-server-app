@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
+{% from "_icons.html" import icon, game_icon %}
 {% block title %}{{ s.name }} · Games · {{ app_name }}{% endblock %}
 {% block content %}
 {% macro act(name, label, ic, cls='ghost', busy=None) -%}
@@ -8,7 +8,7 @@
 <a class="backlink small" href="{{ url_for('manage') }}">← Manage</a>
 <section class="tile" id="live" data-refresh-status="{{ v.status }}">
   <div class="shead">
-    <div class="sicon" aria-hidden="true">{{ icon('cube') }}</div>
+    <div class="sicon" aria-hidden="true">{{ game_icon(v.game) }}</div>
     <div class="stitle"><h1>{{ s.name }}</h1><div class="muted">{{ [v.kind, v.version]|select|join(" · ") }}{% if s.modpack %} · <a href="{{ s.modpack if s.modpack.startswith('http') else '#' }}" target="_blank" rel="noopener">{{ s.modpack.split('/')[-1] }}</a>{% endif %}</div></div>
     <span class="pill status {{ v.status }}">{{ v.label }}</span>
   </div>
@@ -27,7 +27,12 @@
     <div><dt>At home</dt><dd><code>{{ v.lan }}</code></dd></div>
     <div><dt>Memory</dt><dd>{{ '%g'|format(s.memory_gb) }} GB</dd></div>
     <div><dt>Sleeps after</dt><dd>{{ ('%d min with nobody on'|format(s.idle_minutes)) if s.idle_minutes else 'Never' }}</dd></div>
+    {% if v.game == 'minecraft' %}
     <div><dt>Whitelist</dt><dd>{{ 'On: approved players only' if s.whitelist else 'Off: anyone with the address' }}</dd></div>
+    {% else %}
+    <div><dt>Password</dt><dd>{% if s.password %}<code>{{ s.password }}</code>{% else %}<span class="muted">None: anyone with the address</span>{% endif %}</dd></div>
+    <div><dt>World</dt><dd>{{ v.world }}{% if v.game == 'terraria' %} <span class="muted">({{ s.world_size }}, {{ s.difficulty }})</span>{% elif s.difficulty != 'normal' %} <span class="muted">({{ s.difficulty }} preset)</span>{% endif %}</dd></div>
+    {% endif %}
     <div><dt>Files</dt><dd><code class="path">{{ folder }}</code></dd></div>
   </dl>
 </section>
@@ -35,11 +40,13 @@
 <section class="tile" id="console">
   <div class="head"><h2>{{ icon('terminal') }} Console</h2><button class="btn sm ghost" type="button" data-log-reload>Refresh</button></div>
   <pre class="log" data-log="{{ url_for('server_log', sid=s.id) }}">Loading…</pre>
+  {% if v.console %}
   <form class="rowform" data-command="{{ url_for('server_command', sid=s.id) }}">
-    <input name="command" placeholder="A server command, e.g. say Hello or time set day" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command">
+    <input name="command" placeholder="{{ 'A server command, e.g. say Hello, playing or noon' if v.game == 'terraria' else 'A server command, e.g. say Hello or time set day' }}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command">
     <button class="btn">Run</button>
   </form>
   <p class="small muted" data-command-out></p>
+  {% else %}<p class="small muted">Valheim servers don't take console commands. To make someone an admin, put their Steam ID (SteamID64) in <code>adminlist.txt</code> in the server's files.</p>{% endif %}
 </section>
 
 <section class="tile" id="backups">
