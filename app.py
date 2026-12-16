@@ -1163,6 +1163,43 @@ def test_alert():
     return redirect(url_for("manage") + "#notifications")
 
 
+# ---------- the server dashboard's App health tile ----------
+# DASHBOARD_KEY is the key shared with the unraid-dashboard container (empty = turned off).
+DASHBOARD_KEY = os.environ.get("DASHBOARD_KEY", "").strip()
+
+
+@app.route("/api/dashboard/health")
+def api_dashboard_health():
+    """Servers online and crashed, players on, people asking to play and server requests, as counts."""
+    sent = request.headers.get("Authorization", "")
+    if not (DASHBOARD_KEY and hmac.compare_digest(sent.encode(), ("Bearer " + DASHBOARD_KEY).encode())):
+        return jsonify({"error": "Wrong or missing DASHBOARD_KEY"}), 403
+    states = [games.status(s)[0] for s in db().execute("SELECT * FROM servers")]
+    players = sum(((games.STATE.get(s["id"]) or {}).get("ping") or {}).get("online") or 0
+                  for s in db().execute("SELECT id FROM servers"))
+    asking = db().execute("SELECT COUNT(*) FROM users WHERE access = 'requested'").fetchone()[0]
+    wants = db().execute("SELECT COUNT(*) FROM requests WHERE status = 'open'").fetchone()[0]
+    return jsonify({"stats": [
+        {"label": "Servers online", "value": states.count("online"), "tone": "", "path": "/manage"},
+        {"label": "Players on", "value": players, "tone": "", "path": "/"},
+        {"label": "Asking to play", "value": asking, "tone": "warn", "path": "/manage/players"},
+        {"label": "Server requests", "value": wants, "tone": "warn", "path": "/manage"},
+        {"label": "Crashed", "value": states.count("crashed") + states.count("failed"), "tone": "bad",
+         "path": "/manage"}, _backup_stat("/manage")]})
+
+
+def _backup_stat(path):
+    """The last database backup: amber when it failed or is over two days old."""
+    b = backup.last()
+    if not b["at"]:
+        return {"label": "Backup", "value": "None yet", "tone": "", "path": path}
+    age = time.time() - b["at"]
+    when = "%d min ago" % max(1, age // 60) if age < 3600 else "%d h ago" % (age // 3600) if age < 172800 else \
+        "%d days ago" % (age // 86400)
+    return {"label": "Backup failed" if b["error"] else "Backup", "value": when,
+            "tone": "warn" if b["error"] or age > 2 * 86400 else "", "path": path}
+
+
 @app.route("/healthz")
 def healthz():
     return "ok"
