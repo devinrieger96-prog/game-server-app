@@ -38,4 +38,5 @@
   <Config Name="Behind reverse proxy" Target="TRUST_PROXY" Default="1" Type="Variable" Display="advanced" Required="false" Description="1 when reached through Nginx Proxy Manager">1</Config>
   <Config Name="PUID" Target="PUID" Default="99" Type="Variable" Display="advanced" Required="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Type="Variable" Display="advanced" Required="false">100</Config>
+  <Config Name="Dashboard key" Target="DASHBOARD_KEY" Default="" Type="Variable" Display="always" Required="false" Mask="true" Description="The same DASHBOARD_KEY as the server dashboard, so its App health tile shows what's waiting here and anything wrong. Empty = off."></Config>
 </Container>

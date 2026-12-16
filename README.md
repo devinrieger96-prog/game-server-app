@@ -109,3 +109,7 @@ The app gives each container a memory limit a bit above its Java memory, so a ru
 
 Every push to `main` builds `ghcr.io/devinrieger96-prog/game-server-app:latest` with GitHub Actions (and again
 every Monday for security updates).
+
+## Server dashboard
+
+Set `DASHBOARD_KEY` to the same key as the [server dashboard](https://github.com/devinrieger96-prog/unraid-dashboard) and its **App health** tile shows servers online and crashed, players on, people asking to play and server requests waiting, and the last backup. `GET /api/dashboard/health` (with `Authorization: Bearer <key>`) answers with counts only.
