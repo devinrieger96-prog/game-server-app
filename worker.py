@@ -1,6 +1,6 @@
 """The background loop: every 20 seconds it looks at each game server, asks who's online, puts idle servers to
 sleep, notices crashes (and tells the admin through Pushover), and once a day makes world backups and downloads
-the newest Minecraft image so servers update the next time they start."""
+the newest game images so servers update the next time they start."""
 import datetime as dt
 import logging
 import os
@@ -10,6 +10,7 @@ import time
 import alerts
 import dockerapi
 import games
+import logwatch
 import mcping
 import tailscale
 import worldbackup
@@ -37,10 +38,14 @@ def _check_server(conn, s):
     state = c.get("State") or {}
     now = time.time()
     if state.get("Running"):
-        host, port = games.ping_target(s, c)
-        p = mcping.ping(host, port, timeout=2)
-        if p is None and host != games.SERVER_HOST:   # not on the same Docker network as this app
-            p = mcping.ping(games.SERVER_HOST, s["port"], timeout=2)
+        game = games.game_of(s)
+        if game == "minecraft":
+            host, port = games.ping_target(s, c)
+            p = mcping.ping(host, port, timeout=2)
+            if p is None and host != games.SERVER_HOST:   # not on the same Docker network as this app
+                p = mcping.ping(games.SERVER_HOST, s["port"], timeout=2)
+        else:   # Valheim and Terraria: read from the log
+            p = logwatch.check(s, c, game, name)
         st["ping"] = p
         _crash_noted.pop(sid, None)
         if s["want"] != "running":   # started outside the panel (Unraid's Docker page)

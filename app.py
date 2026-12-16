@@ -1,9 +1,9 @@
-"""Games: a control panel for DevinServer's game servers (Minecraft to start with).
+"""Games: a control panel for DevinServer's game servers: Minecraft, Valheim and Terraria.
 
 Friends sign in with Plex, see each server's status, who's on and the address to join with, and can wake a server
 that's asleep. The admin (the Plex server owner) gets Manage, to create, start, stop, update and back up servers,
-approve players and answer requests. The servers themselves run in their own containers (itzg/minecraft-server),
-reached over Tailscale."""
+approve players and answer requests. The servers themselves run in their own containers (one per server), reached
+over Tailscale."""
 import datetime as dt
 import hmac
 import os
@@ -416,10 +416,10 @@ def join_host():
     return get_setting("join_host") or ""
 
 
-def address(host, port):
+def address(host, port, game="minecraft"):
     if not host:
         return ""
-    return host if int(port) == 25565 else "%s:%d" % (host, port)
+    return host if game == "minecraft" and int(port) == 25565 else "%s:%d" % (host, port)
 
 
 def server_views(include_hidden=False):
@@ -431,8 +431,9 @@ def server_views(include_hidden=False):
         if s["hidden"] and not include_hidden:
             continue
         v = games.view(s)
-        v["address"] = address(host, s["port"])
-        v["lan"] = address(games.SERVER_HOST, s["port"]) if u and u["is_admin"] else ""
+        v["address"] = address(host, s["port"], v["game"])
+        v["host"] = host
+        v["lan"] = address(games.SERVER_HOST, s["port"], v["game"]) if u and u["is_admin"] else ""
         v["recent"] = [r["name"] for r in db().execute(
             "SELECT name FROM seen WHERE server_id = ? ORDER BY last_seen DESC LIMIT 6", (s["id"],))]
         v["started_by"] = s["started_by"]
@@ -451,7 +452,7 @@ def server_views(include_hidden=False):
 def home():
     u = current_user()
     mine = db().execute("SELECT * FROM requests WHERE user_id = ? ORDER BY id DESC LIMIT 5", (u["id"],)).fetchall()
-    return render_template("home.html", servers=server_views(include_hidden=bool(u["is_admin"])),
+    return render_template("home.html", servers=server_views(include_hidden=bool(u["is_admin"])), other_games=other_games(),
                            ts_on=tailscale.configured(), host=join_host(), my_requests=mine, page="home")
 
 
@@ -502,20 +503,25 @@ def set_mc_name():
     return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("home"))
 
 
+def other_games():
+    """Whether there's a server players can see that isn't Minecraft (then a Minecraft name is optional)."""
+    return bool(db().execute("SELECT 1 FROM servers WHERE game != 'minecraft' AND hidden = 0 LIMIT 1").fetchone())
+
+
 @app.route("/me/request-access", methods=["POST"])
 @login_required
 def request_access():
     u = current_user()
     if u["access"] != "none":
         return redirect(url_for("home"))
-    if not u["mc_name"]:
+    if not u["mc_name"] and not other_games():
         flash("Add your Minecraft username first.")
         return redirect(url_for("home"))
     db().execute("UPDATE users SET access = 'requested', requested_at = ? WHERE id = ?", (now_iso(), u["id"]))
     db().commit()
     alerts.send("%s wants to play" % u["username"],
-                "%s (Minecraft: %s) asked to join the game servers. Approve them in Manage, Players." % (
-                    u["username"], u["mc_name"]), url=PUBLIC_URL + "/manage/players" if PUBLIC_URL else None)
+                "%s%s asked to join the game servers. Approve them in Manage, Players." % (
+                    u["username"], " (Minecraft: %s)" % u["mc_name"] if u["mc_name"] else ""), url=PUBLIC_URL + "/manage/players" if PUBLIC_URL else None)
     flash("Asked %s. You'll see your invite here once you're approved." % OWNER)
     return redirect(url_for("home"))
 
@@ -691,6 +697,14 @@ def _form_server(form, s=None):
     if not f["name"]:
         return None, "Give the server a name."
     f["about"] = form.get("about", "").strip()[:300]
+    game = form.get("game") or (games.game_of(s) if s else "minecraft")
+    if game not in games.GAMES:
+        return None, "Pick a game."
+    if s and game != games.game_of(s):
+        return None, "A server can't change to another game. Make a new server instead."
+    f["game"] = game
+    if game != "minecraft":
+        return _form_other(form, f, s)
     kind = form.get("kind", "PAPER")
     if kind not in games.KIND_NAMES:
         return None, "Pick a server type."
@@ -710,33 +724,15 @@ def _form_server(form, s=None):
         if not re.match(r"^(https://(www\.)?(modrinth\.com|curseforge\.com)/[\w./:-]+|[\w.-]+)$", f["modpack"]):
             return None, "The modpack should be a modrinth.com or curseforge.com link, or the name from one."
     f["java"] = form.get("java", "auto") if form.get("java") in dict(games.JAVA) else "auto"
-    try:
-        f["memory_gb"] = round(float(form.get("memory_gb", "4")) * 2) / 2
-        f["max_players"] = int(form.get("max_players", "10"))
-        f["idle_minutes"] = int(form.get("idle_minutes", "30"))
-        port = int(form.get("port") or (s["port"] if s else games.next_port(db())))
-    except ValueError:
-        return None, "Memory, players, sleep time and port need to be numbers."
-    if not 1 <= f["memory_gb"] <= MAX_MEMORY_GB:
-        return None, "Memory should be between 1 and %g GB." % MAX_MEMORY_GB
-    if not 1 <= f["max_players"] <= 200:
-        return None, "Max players should be between 1 and 200."
-    if not 0 <= f["idle_minutes"] <= 24 * 60:
-        return None, "Sleep time should be between 0 (never) and 1440 minutes."
-    if not 1024 < port < 65536:
-        return None, "The port should be between 1025 and 65535."
-    clash = db().execute("SELECT name FROM servers WHERE port = ? AND id != ?", (port, s["id"] if s else 0)).fetchone()
-    if clash:
-        return None, "%s already uses port %d." % (clash["name"], port)
-    f["port"] = port
+    err = _form_common(form, f, s)
+    if err:
+        return None, err
     f["difficulty"] = form.get("difficulty") if form.get("difficulty") in games.DIFFICULTIES else "normal"
     f["gamemode"] = form.get("gamemode") if form.get("gamemode") in games.MODES else "survival"
     f["motd"] = form.get("motd", "").strip()[:120]
     f["seed"] = form.get("seed", "").strip()[:64]
     f["pvp"] = 1 if form.get("pvp") else 0
     f["whitelist"] = 1 if form.get("whitelist") else 0
-    f["daily_backup"] = 1 if form.get("daily_backup") else 0
-    f["hidden"] = 1 if form.get("hidden") else 0
     for key in ("extra_players", "ops"):
         names = games.lines(form.get(key, ""))
         bad = [n for n in names if not games.MC_NAME.match(n)]
@@ -747,18 +743,100 @@ def _form_server(form, s=None):
     return f, None
 
 
+def _form_common(form, f, s):
+    """Memory, players, sleep time, port, backups and hidden: the same for every game. Returns an error or None."""
+    try:
+        f["memory_gb"] = round(float(form.get("memory_gb", "4")) * 2) / 2
+        f["max_players"] = int(form.get("max_players", "10"))
+        f["idle_minutes"] = int(form.get("idle_minutes", "30"))
+        port = int(form.get("port") or (s["port"] if s else games.next_port(db(), f["game"])))
+    except ValueError:
+        return "Memory, players, sleep time and port need to be numbers."
+    if not 1 <= f["memory_gb"] <= MAX_MEMORY_GB:
+        return "Memory should be between 1 and %g GB." % MAX_MEMORY_GB
+    if not 1 <= f["max_players"] <= 200:
+        return "Max players should be between 1 and 200."
+    if not 0 <= f["idle_minutes"] <= 24 * 60:
+        return "Sleep time should be between 0 (never) and 1440 minutes."
+    width = 2 if f["game"] == "valheim" else 1
+    if not 1024 < port < 65536 - width + 1:
+        return "The port should be between 1025 and 65535."
+    used = games.used_ports(db(), but=s["id"] if s else None)
+    for p in range(port, port + width):
+        if p in used:
+            if width == 2:
+                return "Valheim uses two ports (%d and %d), and %s already uses %d." % (port, port + 1, used[p], p)
+            return "%s already uses port %d." % (used[p], p)
+    f["port"] = port
+    f["daily_backup"] = 1 if form.get("daily_backup") else 0
+    f["hidden"] = 1 if form.get("hidden") else 0
+    return None
+
+
+def _form_other(form, f, s):
+    """The settings of a Valheim or Terraria server."""
+    game = f["game"]
+    if game == "valheim":
+        form = form.copy()
+        form["max_players"] = "10"   # Valheim's own limit
+    err = _form_common(form, f, s)
+    if err:
+        return None, err
+    f["world"] = form.get("world", "").strip()[:30]
+    if f["world"] and not games.WORLD_NAME.match(f["world"]):
+        return None, "The world name can have letters, numbers, - and _ (no spaces)."
+    f["password"] = form.get("password", "").strip()[:64]
+    if game == "valheim":
+        if len(f["password"]) < 5:
+            return None, "Valheim needs a password of at least 5 characters."
+        if f["password"].lower() in f["name"].lower():
+            return None, "Valheim won't start if the password is part of the server's name. Pick another password."
+        f["difficulty"] = form.get("preset") if form.get("preset") in dict(games.VALHEIM_PRESETS) else "normal"
+        f["version"] = "LATEST"
+    else:
+        if f["password"] and not re.match(r"^[^\s=]{1,64}$", f["password"]):
+            return None, "The password can't have spaces or = in it."
+        f["difficulty"] = form.get("tdifficulty") if form.get("tdifficulty") in dict(games.TERRARIA_DIFFICULTIES) else "classic"
+        f["world_size"] = form.get("world_size") if form.get("world_size") in dict(games.TERRARIA_SIZES) else "medium"
+        version = form.get("tversion", "").strip() or "LATEST"
+        if version.upper() == "LATEST":
+            version = "LATEST"
+        elif not re.match(r"^1\.[0-9.]{1,16}$", version):
+            return None, "The Terraria version should look like 1.4.4.9, or LATEST."
+        f["version"] = version
+        f["motd"] = form.get("motd", "").strip()[:120]
+        f["seed"] = form.get("seed", "").strip()[:64]
+    f["extra_env"] = "\n".join(x.strip() for x in form.get("extra_env", "").splitlines() if x.strip())[:4000]
+    return f, None
+
+
+def _form_back(values):
+    """A form that had a problem, shown again: put the game-specific boxes back in the names the page uses."""
+    g = values.get("game")
+    if g == "valheim":
+        values["difficulty"] = values.get("preset")
+    elif g == "terraria":
+        values["difficulty"] = values.get("tdifficulty")
+        values["version"] = values.get("tversion")
+    return values
+
+
 def _kind_lists():
     return dict(kinds=games.KINDS, java=games.JAVA, difficulties=games.DIFFICULTIES, modes=games.MODES,
-                cf_on=bool(games.CF_API_KEY), max_memory=MAX_MEMORY_GB)
+                cf_on=bool(games.CF_API_KEY), max_memory=MAX_MEMORY_GB, game_list=games.GAME_LIST,
+                presets=games.VALHEIM_PRESETS, tdifficulties=games.TERRARIA_DIFFICULTIES, sizes=games.TERRARIA_SIZES,
+                game_defaults={k: {"port": games.next_port(db(), k), "memory": g["memory"]} for k, g in games.GAMES.items()})
 
 
 @app.route("/manage/new", methods=["GET", "POST"])
 @admin_required
 def server_new():
     error = None
-    values = {"kind": "PAPER", "version": "LATEST", "java": "auto", "memory_gb": 4, "max_players": 10,
+    game = request.args.get("game") if request.args.get("game") in games.GAMES else "minecraft"
+    values = {"game": game, "kind": "PAPER", "version": "LATEST", "java": "auto",
+              "memory_gb": games.GAMES[game]["memory"], "max_players": 10, "world_size": "medium",
               "idle_minutes": 30, "difficulty": "normal", "gamemode": "survival", "pvp": 1, "whitelist": 1,
-              "daily_backup": 1, "port": games.next_port(db())}
+              "daily_backup": 1, "port": games.next_port(db(), game), "password": _new_password()}
     if request.method == "POST":
         f, error = _form_server(request.form)
         if not error:
@@ -773,12 +851,21 @@ def server_new():
                                list(f.values()) + [slug, now_iso()])
             db().commit()
             games.setup(cur.lastrowid, current_user()["username"], start_after=bool(request.form.get("start")))
-            flash("Setting up %s. The first start downloads Minecraft%s, so give it a few minutes." % (
-                f["name"], " and the modpack" if f["kind"] in ("MODRINTH", "CURSEFORGE") else ""))
+            flash("Setting up %s. The first start downloads %s%s, so give it a few minutes." % (
+                f["name"], games.GAMES[f["game"]]["name"],
+                " and the modpack" if f.get("kind") in ("MODRINTH", "CURSEFORGE") else ""))
             return redirect(url_for("server_page", sid=cur.lastrowid))
         values = dict(request.form, pvp=request.form.get("pvp"), whitelist=request.form.get("whitelist"),
                       daily_backup=request.form.get("daily_backup"))
+        values = _form_back(values)
     return render_template("server_form.html", s=values, new=True, error=error, page="manage", **_kind_lists())
+
+
+def _new_password():
+    """A suggestion for a Valheim or Terraria password: two short words and a number, easy to type in a game."""
+    words = ["oak", "ash", "elk", "wolf", "troll", "boar", "rune", "axe", "moss", "fjord", "raven", "mead",
+             "slime", "ore", "torch", "bee", "frost", "ember", "stone", "pine"]
+    return "%s%s%d" % (secrets.choice(words), secrets.choice(words), secrets.randbelow(90) + 10)
 
 
 def _server_or_404(sid):
@@ -817,7 +904,9 @@ def server_edit(sid):
                                  else "The new settings are used the next time it starts."))
             return redirect(url_for("server_page", sid=sid))
         values = dict(request.form, pvp=request.form.get("pvp"), whitelist=request.form.get("whitelist"),
-                      daily_backup=request.form.get("daily_backup"), hidden=request.form.get("hidden"))
+                      daily_backup=request.form.get("daily_backup"), hidden=request.form.get("hidden"),
+                      game=games.game_of(s))
+        values = _form_back(values)
     return render_template("server_form.html", s=values, sid=sid, new=False, error=error, page="manage", **_kind_lists())
 
 
@@ -833,7 +922,7 @@ def server_action(sid, action):
         flash("Starting %s." % s["name"])
     elif action == "stop":
         games.stop(sid, who)
-        flash("Stopping %s. Minecraft saves the world first." % s["name"])
+        flash("Stopping %s. %s saves the world first." % (s["name"], games.game_name(s)))
     elif action == "restart":
         games.restart(sid, who)
         flash("Restarting %s." % s["name"])
@@ -896,6 +985,8 @@ def server_command(sid):
         out = games.rcon(s, cmd)
     except dockerapi.DockerError as e:
         return jsonify(error=str(e)), 502
+    if games.game_of(s) == "terraria":
+        out = "Sent. Terraria's answer shows in the log above."
     event(sid, "command", "%s ran /%s" % (current_user()["username"], cmd[:80]))
     return jsonify(ok=True, output=out or "(done)")
 

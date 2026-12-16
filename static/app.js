@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var rl = document.querySelector('[data-log-reload]');
     if (rl) rl.addEventListener('click', loadLog);
     var cf = document.querySelector('[data-command]'), out = document.querySelector('[data-command-out]');
-    cf.addEventListener('submit', function (e) {
+    if (cf) cf.addEventListener('submit', function (e) {
       e.preventDefault();
       var data = new FormData(cf); data.set('csrf', csrf);
       fetch(cf.dataset.command, { method: 'POST', body: data, headers: { Accept: 'application/json' }, credentials: 'same-origin' })

@@ -1,8 +1,11 @@
 # Games (game server panel)
 
-A control panel for DevinServer's game servers, starting with Minecraft (Java Edition). It doesn't run the games
-itself: each server is its own Docker container made from [itzg/minecraft-server](https://docker-minecraft-server.readthedocs.io/),
-and this app creates, starts, stops, updates and backs them up through the Docker socket.
+A control panel for DevinServer's game servers: Minecraft (Java Edition), Valheim and Terraria. It doesn't run the
+games itself: each server is its own Docker container, and this app creates, starts, stops, updates and backs them
+up through the Docker socket. Minecraft servers are made from
+[itzg/minecraft-server](https://docker-minecraft-server.readthedocs.io/), Valheim from
+[valheim-server](https://github.com/community-valheim-tools/valheim-server-docker) and Terraria from
+[terraria-docker](https://github.com/PassiveLemon/terraria-docker).
 
 ## For players
 
@@ -10,7 +13,8 @@ and this app creates, starts, stops, updates and backs them up through the Docke
   (`ALLOW_FRIENDS=false` keeps it to you). The server owner's account is the admin.
 - **Closed beta (optional):** with `ACCESS_API_URL` and `ACCESS_API_KEY` set, a friend can sign in only if the
   invite app allows them to use Games (`?app=games`), checked again every day.
-- **Getting set up** (one time): add your Minecraft username, ask to play (you get a Pushover message), and once
+- **Getting set up** (one time): add your Minecraft username (optional once there's a Valheim or Terraria
+  server), ask to play (you get a Pushover message), and once
   approved, install Tailscale and accept the invite shown on the page.
 - **Delete my account** (*Settings*): after typing DELETE, a player's account goes with their requests, and their
   Minecraft name comes off every whitelist (live on running servers), the seen-players lists and join history. An
@@ -19,17 +23,30 @@ and this app creates, starts, stops, updates and backs them up through the Docke
   other apps and Plex aren't touched. You get a Pushover note if it's set up (it says if their Tailscale share
   needs removing by hand). The owner's account can't be deleted.
 - **Servers**: each one shows if it's online, asleep, starting or crashed, who's on (from the game's own server
-  list ping), the address to join with and a copy button. Approved players can **start a server that's asleep**.
+  list ping, or from the log for Valheim and Terraria), the address to join with and a copy button, and how to
+  join in that game. Valheim and Terraria servers show their password to approved players. Approved players can **start a server that's asleep**.
   The cards update by themselves every few seconds.
 - **Ask for a server**: a new world, version or modpack. You get a Pushover message and answer it in Manage.
 
 ## For you (Manage)
 
+- **New Server** starts with the game: Minecraft, Valheim or Terraria.
+
 - **New Server**: Paper, Vanilla, Fabric, Forge, NeoForge, a **Modrinth modpack** (paste its link) or a
   **CurseForge modpack** (needs `CF_API_KEY`, a free key from console.curseforge.com). Pick the version, memory,
   players, difficulty, game mode, seed, PvP and whitelist. Java is picked to match the version. More: extra
   whitelisted names, operators and any other itzg setting as `NAME=value` lines.
-- Each server gets the next free port from 25565. Its files are in `/servers/<name>/data`
+- **Valheim**: world name, password (at least 5 characters, and not part of the server's name, or Valheim won't
+  start), world preset (Normal, Casual, Easy, Hard, Hardcore, Immersive, Hammer) and a memory limit (4 to 8 GB).
+  It's kept off the public server list; friends join with the address. Ports start at 2456, and each server takes
+  two (its port and the next, both UDP). The first start downloads the Valheim server (about 1 GB) into
+  `/servers/<name>/server`, and the image keeps it up to date by itself while nobody's on. No console commands;
+  admins go in `adminlist.txt` (Steam IDs) in the server's files.
+- **Terraria**: world name, size and difficulty (Classic, Expert, Master, Journey) for the new world, password
+  (optional), max players, message and seed, and the version (`LATEST`, or e.g. `1.4.4.9`; players need the same
+  version). Ports start at 7777. The console sends commands (`say`, `save`, `playing`, `kick`…) and the answer shows
+  in the log.
+- Each Minecraft server gets the next free port from 25565. Its files are in `/servers/<name>/data`
   (`/mnt/user/appdata/game-servers` on Unraid), so you can add mods or plugins over the network.
 - **Start, Stop, Restart, Update** (download the newest image and make the container again), **Back Up Now**,
   **Settings**, and **Delete** (keeps the files unless you tick the box).
@@ -48,14 +65,15 @@ server starts (the container is made again; the world is in the data folder and 
 ## Sleeping, crashes, backups, updates
 
 - **Sleep**: a server with nobody on for its sleep time (30 minutes by default, 0 = never) is stopped to give
-  its memory back. Minecraft saves the world as it stops. Anyone approved can wake it from the Servers page.
+  its memory back. Every game saves the world as it stops (Valheim gets 2 minutes for that). Anyone approved can wake it from the Servers page.
 - **Crashes**: containers restart up to 3 times on a crash. Each crash is a Pushover message, and a server that
   stays down shows as Crashed with its log in Manage.
 - **World backups**: every day after `BACKUP_HOUR` (4 am), each server that was played since its last backup is
   saved as a .tar.gz in `/backups/<name>` (`/mnt/user/backups/game-servers`), keeping `WORLD_BACKUP_KEEP` (7).
-  Running servers are told to `save-all flush` and pause saving while the copy is made.
+  Running Minecraft servers are told to `save-all flush` and pause saving while the copy is made; Terraria is told
+  to `save` first; Valheim's save files are always whole, so they're copied as they are.
 - **Database backups**: the app's own database is copied to `/config/backups` daily, 14 kept, like the other apps.
-- **Auto update**: the Minecraft images in use are downloaded again each night (`AUTO_UPDATE=false` turns it off),
+- **Auto update**: the game images in use are downloaded again each night (`AUTO_UPDATE=false` turns it off),
   and a server picks up a new image the next time it starts. With `VERSION=LATEST` the server also moves to the
   newest Minecraft then.
 
@@ -92,15 +110,20 @@ Add the container from `unraid-template.xml` (port 8098). It needs `/var/run/doc
 `/backups` folders, and `PLEX_TOKEN`. The app finds the host path of `/servers` by itself, to give each game
 server its folder (`HOST_SERVERS_DIR` overrides it). Game servers run as `PUID`/`PGID` (99:100), like the app.
 
-Memory is the real limit: plain Minecraft wants 3 to 4 GB, big modpacks 6 to 10. `MAX_MEMORY_GB` caps one server.
-The app gives each container a memory limit a bit above its Java memory, so a runaway server can't take Unraid down.
+Memory is the real limit: plain Minecraft wants 3 to 4 GB, big modpacks 6 to 10, Valheim 4 to 8 and Terraria 1 to
+3. `MAX_MEMORY_GB` caps one server. The app gives each Minecraft container a memory limit a bit above its Java
+memory, and Valheim and Terraria containers the limit set on them, so a runaway server can't take Unraid down.
+
+`VALHEIM_IMAGE`, `TERRARIA_IMAGE`, `VALHEIM_FIRST_PORT` (2456) and `TERRARIA_FIRST_PORT` (7777) change the images
+and where new servers' ports start.
 
 ## Run locally
 
     python3 -m venv venv && venv/bin/pip install -r requirements.txt
     PYTHON=venv/bin/python tests/run_local.sh        # pretend Docker and Minecraft, data in /tmp/gs
 
-`tests/fake_docker.py` answers the Docker calls the app makes and pretends to be running Minecraft servers.
+`tests/fake_docker.py` answers the Docker calls the app makes and pretends to be running Minecraft, Valheim and
+Terraria servers (with `FAKE_PLAYERS` on).
 `tests/login_as.py <user id>` prints a session cookie for signing in without Plex.
 
 `tools/make_icons.py` makes the icons in the dark glass style of the other apps, one per app colour.

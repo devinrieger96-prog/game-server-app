@@ -1,4 +1,5 @@
 {% macro logo(size=None) -%}<img class="themelogo" src="{{ theme_icon }}" alt=""{% if size %} width="{{ size }}" height="{{ size }}"{% endif %}>{%- endmacro %}
+{% macro game_icon(game) -%}{{ icon({'valheim': 'axe', 'terraria': 'sword'}.get(game, 'cube')) }}{%- endmacro %}
 {% macro icon(kind) -%}
 <svg class="ic ic-{{ kind }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if kind == 'check' %}<path d="M5 12.5l4.5 4.5L19 7.5"/>
@@ -21,5 +22,8 @@
 {%- elif kind == 'phone' %}<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>
 {%- elif kind == 'bell' %}<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>
 {%- elif kind == 'cube' %}<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M12 22V12M3 7l9 5 9-5"/>
+{%- elif kind == 'axe' %}<path d="m14 12-8.5 8.5a2.12 2.12 0 1 1-3-3L11 9"/><path d="M15 13 9 7l4-4 6 6h3a8 8 0 0 1-7 7z"/>
+{%- elif kind == 'sword' %}<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6M16 16l4 4M19 21l2-2"/>
+{%- elif kind == 'key' %}<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M15 8l2 2"/>
 {%- endif %}</svg>
 {%- endmacro %}

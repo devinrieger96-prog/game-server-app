@@ -6,7 +6,7 @@
 {% set waiting_count = people|selectattr('access', 'equalto', 'requested')|list|length %}{% include "_managenav.html" %}
 <section class="tile">
   <h2>Players</h2>
-  <p class="muted small">Everyone who has signed in. Approving someone puts their Minecraft name on every whitelisted server{% if ts_on %} and makes their Tailscale invite{% endif %}.</p>
+  <p class="muted small">Everyone who has signed in. Approving someone puts their Minecraft name on every whitelisted Minecraft server and shows them the Valheim and Terraria passwords{% if ts_on %}, and makes their Tailscale invite{% endif %}.</p>
   {% if not ts_on %}<p class="small muted">Tailscale invites are made by hand: share the Unraid machine with each approved player in the <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Tailscale admin console</a>, then mark them connected.</p>
   {% elif not ts_device %}<p class="small errtext">Pick the Unraid machine under Tailscale on the Servers tab before approving people, so their invite can be made.</p>{% endif %}
   <div class="table"><table>

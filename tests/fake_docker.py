@@ -1,6 +1,7 @@
 """A pretend Docker Engine on a unix socket, plus pretend Minecraft servers that answer the server list ping, for
 trying the app without Docker. Usage: python3 tests/fake_docker.py /tmp/fake-docker.sock
-Started servers answer on 127.0.0.1:<their port> with FAKE_PLAYERS (comma list) online."""
+Started Minecraft servers answer on 127.0.0.1:<their port> with FAKE_PLAYERS (comma list) online. Valheim and
+Terraria servers write the log lines the real ones do when they're ready and when FAKE_PLAYERS join."""
 import hashlib
 import json
 import os
@@ -64,6 +65,14 @@ def unlisten(port):
         srv.server_close()
 
 
+def log(c, *lines):
+    c["_log"] += [(time.time(), line) for line in lines]
+
+
+def later(c, secs, *lines):
+    threading.Timer(secs, lambda: c["State"]["Running"] and log(c, *lines)).start()
+
+
 def frame(text):
     b = text.encode()
     return b"\x01\0\0\0" + struct.pack(">I", len(b)) + b
@@ -108,7 +117,16 @@ class H(BaseHTTPRequestHandler):
             c = self._c(m.group(1))
             if not c:
                 return self._send(404, {"message": "No such container"})
-            return self._send(200, "\n".join(c["_log"]).encode(), "text/plain")
+            from urllib.parse import parse_qs
+            qs = parse_qs(p.partition("?")[2])
+            since = float(qs.get("since", ["0"])[0])
+            stamp = qs.get("timestamps", ["0"])[0] == "1"
+            out = []
+            for t, line in c["_log"]:
+                if t >= since:
+                    out.append((time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%09dZ " % int((t % 1) * 1e9)
+                                if stamp else "") + line)
+            return self._send(200, "\n".join(out).encode(), "text/plain")
         m = re.match(r"^/images/(.+)/json$", path)
         if m:
             from urllib.parse import unquote
@@ -130,14 +148,16 @@ class H(BaseHTTPRequestHandler):
         if path == "/containers/create":
             name = q.split("name=")[1]
             env = dict(e.split("=", 1) for e in body["Env"])
-            port = int(body["HostConfig"]["PortBindings"]["25565/tcp"][0]["HostPort"])
+            game = body["Labels"].get("game-server-app.game", "minecraft")
+            port = int(list(body["HostConfig"]["PortBindings"].values())[0][0]["HostPort"])
             CONTAINERS[name] = {"Id": hashlib.sha1(name.encode() + str(time.time()).encode()).hexdigest(),
                                 "Name": name, "Image": IMAGES.get(body["Image"], "sha256:x"),
                                 "Config": {"Labels": body["Labels"], "Env": body["Env"]},
                                 "State": {"Running": False, "ExitCode": 0, "Restarting": False}, "RestartCount": 0,
-                                "NetworkSettings": {"Networks": {}}, "_port": port,
-                                "_log": ["[init] Running as uid=99 gid=100", "[init] Resolved type %s, version %s" % (
-                                    env.get("TYPE"), env.get("VERSION", "(from modpack)"))]}
+                                "NetworkSettings": {"Networks": {}}, "_port": port, "_game": game, "_log": []}
+            if game == "minecraft":
+                log(CONTAINERS[name], "[init] Running as uid=99 gid=100", "[init] Resolved type %s, version %s" % (
+                    env.get("TYPE"), env.get("VERSION", "(from modpack)")))
             return self._send(201, {"Id": CONTAINERS[name]["Id"]})
         m = re.match(r"^/containers/([^/]+)/(start|stop|restart)$", path)
         if m:
@@ -145,20 +165,41 @@ class H(BaseHTTPRequestHandler):
             if not c:
                 return self._send(404, {"message": "No such container"})
             if m.group(2) == "start":
-                c["State"].update(Running=True, ExitCode=0)
-                c["_log"] += ["[mc-image-helper] Downloading Paper", "[Server thread/INFO]: Starting minecraft server version 1.21.4",
-                              "[Server thread/INFO]: Done (6.2s)! For help, type \"help\""]
-                port = c["_port"]
-                threading.Timer(4, lambda: c["State"]["Running"] and listen(port)).start()
+                c["State"].update(Running=True, ExitCode=0,
+                                  StartedAt=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + ".123456789Z")
+                if c["_game"] == "valheim":
+                    log(c, "Valheim version: l-0.219.16 (network version 34)", "Starting server",
+                        "12/16/2026 03:00:01: Load world: Midgard (Midgard)")
+                    later(c, 3, "12/16/2026 03:00:04: Game server connected")
+                    for i, n in enumerate(PLAYERS):
+                        sid = "7656119800000000%d" % i
+                        later(c, 4, "12/16/2026 03:00:09: Got handshake from client %s" % sid,
+                              "12/16/2026 03:00:11: Got character ZDOID from %s : -1234%d:1" % (n, i))
+                    later(c, 5, "12/16/2026 03:00:15: Connections %d ZDOS:12345  sent:0 recv:0" % len(PLAYERS))
+                elif c["_game"] == "terraria":
+                    log(c, "Terraria version: 1.4.4.9", "Starting server...", "Terraria Server v1.4.4.9",
+                        "Resetting game objects 2%", "Loading world data: 100%")
+                    later(c, 3, "Listening on port 7777", "Type 'help' for a list of commands.", ": Server started")
+                    for n in PLAYERS:
+                        later(c, 4, "192.168.3.20:51234 is connecting...", ": %s has joined." % n)
+                else:
+                    log(c, "[mc-image-helper] Downloading Paper", "[Server thread/INFO]: Starting minecraft server version 1.21.4",
+                        "[Server thread/INFO]: Done (6.2s)! For help, type \"help\"")
+                    port = c["_port"]
+                    threading.Timer(4, lambda: c["State"]["Running"] and listen(port)).start()
             else:
                 c["State"].update(Running=False, ExitCode=0)
-                c["_log"] += ["[Server thread/INFO]: Stopping server", "[Server thread/INFO]: Saving worlds"]
+                log(c, "[Server thread/INFO]: Stopping server", "[Server thread/INFO]: Saving worlds")
                 unlisten(c["_port"])
             return self._send(204)
         m = re.match(r"^/containers/([^/]+)/exec$", path)
         if m:
             eid = hashlib.sha1(str(time.time()).encode()).hexdigest()
             EXECS[eid] = body["Cmd"]
+            c = self._c(m.group(1))
+            if c and body["Cmd"][0] == "inject":
+                log(c, ": " + body["Cmd"][1], "Saving world data: 100%" if body["Cmd"][1] == "save" else
+                    ", ".join(PLAYERS) if body["Cmd"][1] == "playing" else "")
             return self._send(201, {"Id": eid})
         m = re.match(r"^/exec/([^/]+)/start$", path)
         if m:
