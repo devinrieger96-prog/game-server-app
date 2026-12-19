@@ -486,11 +486,11 @@ def set_mc_name():
     name = request.form.get("mc_name", "").strip()
     if not games.MC_NAME.match(name):
         flash("That doesn't look like a Minecraft username: 3 to 16 letters, numbers or underscores.")
-        return redirect(request.form.get("back") or url_for("home"))
+        return redirect(_back(url_for("home")))
     taken = db().execute("SELECT 1 FROM users WHERE mc_name = ? COLLATE NOCASE AND id != ?", (name, u["id"])).fetchone()
     if taken:
         flash("Someone here already uses that Minecraft name.")
-        return redirect(request.form.get("back") or url_for("home"))
+        return redirect(_back(url_for("home")))
     old = u["mc_name"]
     db().execute("UPDATE users SET mc_name = ? WHERE id = ?", (name, u["id"]))
     db().commit()
@@ -499,8 +499,13 @@ def set_mc_name():
             games.whitelist_live(old, add=False)
         games.whitelist_live(name, add=True)
     flash("Saved. You're %s in Minecraft." % name)
+    return redirect(_back(url_for("home")))
+
+
+def _back(default):
+    """Where a form asked to go back to: only a page of this app, never another site."""
     back = request.form.get("back", "")
-    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("home"))
+    return back if re.match(r"^/(?![/\\])", back) else default
 
 
 def other_games():
@@ -750,7 +755,7 @@ def _form_common(form, f, s):
         f["max_players"] = int(form.get("max_players", "10"))
         f["idle_minutes"] = int(form.get("idle_minutes", "30"))
         port = int(form.get("port") or (s["port"] if s else games.next_port(db(), f["game"])))
-    except ValueError:
+    except (ValueError, OverflowError):
         return "Memory, players, sleep time and port need to be numbers."
     if not 1 <= f["memory_gb"] <= MAX_MEMORY_GB:
         return "Memory should be between 1 and %g GB." % MAX_MEMORY_GB
@@ -785,6 +790,10 @@ def _form_other(form, f, s):
     f["world"] = form.get("world", "").strip()[:30]
     if f["world"] and not games.WORLD_NAME.match(f["world"]):
         return None, "The world name can have letters, numbers, - and _ (no spaces)."
+    if not f["world"]:
+        # Left empty, the world is named after the server. Keep that name from here on, so renaming the server
+        # later doesn't quietly start a new world.
+        f["world"] = games.world_name(s if s else {"world": "", "name": f["name"]})
     f["password"] = form.get("password", "").strip()[:64]
     if game == "valheim":
         if len(f["password"]) < 5:
@@ -956,7 +965,7 @@ def server_action(sid, action):
         return redirect(url_for("manage"))
     else:
         abort(404)
-    return redirect(request.form.get("back") or url_for("server_page", sid=sid))
+    return redirect(_back(url_for("server_page", sid=sid)))
 
 
 @app.route("/manage/server/<int:sid>/log")

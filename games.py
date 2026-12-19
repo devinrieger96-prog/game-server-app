@@ -492,7 +492,15 @@ def save_now(s):
     g = game_of(s)
     if g == "minecraft":
         rcon(s, "save-off")
-        rcon(s, "save-all flush")
+        try:
+            rcon(s, "save-all flush")
+        except dockerapi.DockerError:
+            # Saving is paused by now. Don't leave it that way when the backup is called off.
+            try:
+                rcon(s, "save-on")
+            except dockerapi.DockerError:
+                pass
+            raise
         time.sleep(3)
         return lambda: rcon(s, "save-on")
     if g == "terraria":

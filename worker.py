@@ -71,7 +71,11 @@ def _check_server(conn, s):
                 games.stop(sid, "panel", kind="sleep",
                            text="Went to sleep after %d minutes with nobody on" % s["idle_minutes"])
         restarts = int(state.get("RestartCount") or c.get("RestartCount") or 0)
-        if restarts > (s["restart_count"] or 0):
+        if restarts < (s["restart_count"] or 0):
+            # Docker counts from zero again each time the container is started by hand. Follow it down, or the
+            # next crashes go unnoticed until they pass the old count.
+            conn.execute("UPDATE servers SET restart_count = ? WHERE id = ?", (restarts, sid))
+        elif restarts > (s["restart_count"] or 0):
             conn.execute("UPDATE servers SET restart_count = ? WHERE id = ?", (restarts, sid))
             event(sid, "crash", "Crashed and was restarted", conn)
             games.alert_crash(s, "%s stopped unexpectedly and Docker restarted it (restart %d of 3)." % (s["name"], restarts))
