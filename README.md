@@ -54,6 +54,12 @@ up through the Docker socket. Minecraft servers are made from
   image's `rcon-cli`).
 - **Backups** per server: download, restore (stop the server first; the files it replaces go to
   `data.before-restore`) or delete.
+- **New Server From This** on a backup: a new server (same game, settings copied, next free port) that starts with
+  that backup's world. The original server isn't touched, so it's a safe way to try a mod or go back in time.
+- **Players on, last 7 days**: a bar for each hour the server ran, as high as the most players on in it, with the
+  busiest hour and how many days it was played. Kept for 30 days.
+- **Join notifications** (Manage, Phone notifications, off at first): a Pushover message when someone joins a
+  server, with who else is on.
 - **Activity** (started by whom, went to sleep, crashed, joined, backups) and **who's played** each server.
 - **Players**: approve, decline or remove people, fix their Minecraft name, and make or remake their Tailscale
   invite. Approved players are on every whitelisted server (added live with `whitelist add` on running servers),

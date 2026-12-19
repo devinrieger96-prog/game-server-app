@@ -114,6 +114,13 @@ def init_db():
             at REAL NOT NULL
         );
         CREATE INDEX IF NOT EXISTS attempts_idx ON attempts (who, kind, at);
+        -- The most players on each server in each hour it was running (hour = Unix time of the hour's start).
+        CREATE TABLE IF NOT EXISTS player_hours (
+            server_id INTEGER NOT NULL,
+            hour INTEGER NOT NULL,
+            peak INTEGER NOT NULL,
+            PRIMARY KEY (server_id, hour)
+        ) WITHOUT ROWID;
         """
     )
     _add_columns(conn, "servers", [

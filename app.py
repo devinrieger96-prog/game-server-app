@@ -486,11 +486,11 @@ def set_mc_name():
     name = request.form.get("mc_name", "").strip()
     if not games.MC_NAME.match(name):
         flash("That doesn't look like a Minecraft username: 3 to 16 letters, numbers or underscores.")
-        return redirect(request.form.get("back") or url_for("home"))
+        return redirect(_back(url_for("home")))
     taken = db().execute("SELECT 1 FROM users WHERE mc_name = ? COLLATE NOCASE AND id != ?", (name, u["id"])).fetchone()
     if taken:
         flash("Someone here already uses that Minecraft name.")
-        return redirect(request.form.get("back") or url_for("home"))
+        return redirect(_back(url_for("home")))
     old = u["mc_name"]
     db().execute("UPDATE users SET mc_name = ? WHERE id = ?", (name, u["id"]))
     db().commit()
@@ -499,8 +499,13 @@ def set_mc_name():
             games.whitelist_live(old, add=False)
         games.whitelist_live(name, add=True)
     flash("Saved. You're %s in Minecraft." % name)
+    return redirect(_back(url_for("home")))
+
+
+def _back(default):
+    """Where a form asked to go back to: only a page of this app, never another site."""
     back = request.form.get("back", "")
-    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("home"))
+    return back if re.match(r"^/(?![/\\])", back) else default
 
 
 def other_games():
@@ -687,7 +692,8 @@ def manage():
     return render_template("manage.html", ts_key=ts_key, ts_warn_days=tailscale.WARN_DAYS, servers=server_views(include_hidden=True), requests=reqs, waiting=waiting,
                            docker_error=_docker_ok(), ts_on=tailscale.configured(), ts_devices=devs, ts_error=ts_error,
                            ts_device=ts_device(), host=join_host(), backup=b, page="manage",
-                           backup_ago=fmt_when(b["at"]) if b.get("at") else None)
+                           backup_ago=fmt_when(b["at"]) if b.get("at") else None,
+                           join_alerts=get_setting("join_alerts") == "1")
 
 
 def _form_server(form, s=None):
@@ -750,7 +756,7 @@ def _form_common(form, f, s):
         f["max_players"] = int(form.get("max_players", "10"))
         f["idle_minutes"] = int(form.get("idle_minutes", "30"))
         port = int(form.get("port") or (s["port"] if s else games.next_port(db(), f["game"])))
-    except ValueError:
+    except (ValueError, OverflowError):
         return "Memory, players, sleep time and port need to be numbers."
     if not 1 <= f["memory_gb"] <= MAX_MEMORY_GB:
         return "Memory should be between 1 and %g GB." % MAX_MEMORY_GB
@@ -785,6 +791,10 @@ def _form_other(form, f, s):
     f["world"] = form.get("world", "").strip()[:30]
     if f["world"] and not games.WORLD_NAME.match(f["world"]):
         return None, "The world name can have letters, numbers, - and _ (no spaces)."
+    if not f["world"]:
+        # Left empty, the world is named after the server. Keep that name from here on, so renaming the server
+        # later doesn't quietly start a new world.
+        f["world"] = games.world_name(s if s else {"world": "", "name": f["name"]})
     f["password"] = form.get("password", "").strip()[:64]
     if game == "valheim":
         if len(f["password"]) < 5:
@@ -837,8 +847,16 @@ def server_new():
               "memory_gb": games.GAMES[game]["memory"], "max_players": 10, "world_size": "medium",
               "idle_minutes": 30, "difficulty": "normal", "gamemode": "survival", "pvp": 1, "whitelist": 1,
               "daily_backup": 1, "port": games.next_port(db(), game), "password": _new_password()}
+    src, src_backup = _copy_source()
+    if src is not None:
+        game = games.game_of(src)
+        values = dict(src)
+        values.update(game=game, name=("%s copy" % src["name"])[:40], port=games.next_port(db(), game),
+                      world=games.world_name(src), hidden=0)
     if request.method == "POST":
         f, error = _form_server(request.form)
+        if not error and src is not None and f["game"] != games.game_of(src):
+            error = "A copy has to be the same game as the server it comes from."
         if not error:
             slug, n = games.slugify(f["name"]), 1
             base = slug
@@ -850,15 +868,46 @@ def server_new():
             cur = db().execute("INSERT INTO servers (%s) VALUES (%s)" % (", ".join(cols), ", ".join("?" * len(cols))),
                                list(f.values()) + [slug, now_iso()])
             db().commit()
-            games.setup(cur.lastrowid, current_user()["username"], start_after=bool(request.form.get("start")))
-            flash("Setting up %s. The first start downloads %s%s, so give it a few minutes." % (
-                f["name"], games.GAMES[f["game"]]["name"],
+            before = None
+            if src is not None:
+                event(cur.lastrowid, "backup", "Made from %s's backup %s" % (src["name"], src_backup))
+
+                def before(new_row, _src=src, _name=src_backup):
+                    worldbackup.restore_into(_src, _name, new_row)
+            games.setup(cur.lastrowid, current_user()["username"], start_after=bool(request.form.get("start")),
+                        before=before)
+            flash("Setting up %s%s. The first start downloads %s%s, so give it a few minutes." % (
+                f["name"], " from the backup" if src is not None else "", games.GAMES[f["game"]]["name"],
                 " and the modpack" if f.get("kind") in ("MODRINTH", "CURSEFORGE") else ""))
             return redirect(url_for("server_page", sid=cur.lastrowid))
         values = dict(request.form, pvp=request.form.get("pvp"), whitelist=request.form.get("whitelist"),
                       daily_backup=request.form.get("daily_backup"))
         values = _form_back(values)
-    return render_template("server_form.html", s=values, new=True, error=error, page="manage", **_kind_lists())
+    return render_template("server_form.html", s=values, new=True, error=error, page="manage", copy_of=src,
+                           copy_backup=src_backup, copy_when=_backup_when(src, src_backup), **_kind_lists())
+
+
+def _copy_source():
+    """(server, backup name) when the new server starts from another server's backup (?from=<id>&backup=<name>),
+    else (None, None)."""
+    try:
+        sid = int(request.values.get("from") or 0)
+    except ValueError:
+        abort(404)
+    if not sid:
+        return None, None
+    src = _server_or_404(sid)
+    name = request.values.get("backup", "")
+    if not worldbackup.path_of(src, name):
+        abort(404)
+    return src, os.path.basename(name)
+
+
+def _backup_when(s, name):
+    if s is None:
+        return None
+    b = next((x for x in worldbackup.listing(s) if x["name"] == name), None)
+    return fmt_when(b["at"]) if b else None
 
 
 def _new_password():
@@ -875,6 +924,31 @@ def _server_or_404(sid):
     return s
 
 
+def player_chart(sid, days=7, now=None):
+    """The most players on in each hour of the last `days` days, for the bar chart on a server's page.
+    None for an hour the server wasn't running."""
+    now = time.time() if now is None else now
+    end = int(now) // 3600 * 3600 + 3600
+    start = end - days * 86400
+    got = {r["hour"]: r["peak"] for r in db().execute(
+        "SELECT hour, peak FROM player_hours WHERE server_id = ? AND hour >= ?", (sid, start))}
+    hours = [got.get(start + i * 3600) for i in range(days * 24)]
+    played = [h for h in hours if h]
+    top = max(played, default=0)
+    busiest = None
+    if top:
+        i = max(range(len(hours)), key=lambda i: (hours[i] or 0, i))   # the latest of the busiest hours
+        busiest = dt.datetime.fromtimestamp(start + i * 3600).strftime("%a %-I %p")
+    day_set = {i // 24 for i, h in enumerate(hours) if h}   # 24-hour stretches, counted back from now
+    labels = []
+    for d in range(days):   # a label under each day, at its local midnight
+        t = dt.datetime.fromtimestamp(start + d * 86400 + 43200)
+        labels.append(t.strftime("%a"))
+    return {"hours": hours, "top": top, "scale": max(top, 2), "busiest": busiest, "days_played": len(day_set),
+            "days": days, "labels": labels, "running": sum(1 for h in hours if h is not None),
+            "player_hours": sum(played)}
+
+
 @app.route("/manage/server/<int:sid>")
 @admin_required
 def server_page(sid):
@@ -884,6 +958,7 @@ def server_page(sid):
     seen = db().execute("SELECT * FROM seen WHERE server_id = ? ORDER BY last_seen DESC LIMIT 30", (sid,)).fetchall()
     c = (games.STATE.get(sid) or {}).get("container")
     return render_template("server.html", s=s, v=v, events=events, seen=seen, backups=worldbackup.listing(s), keep=worldbackup.KEEP,
+                           chart=player_chart(sid),
                            has_container=bool(c), page="manage", folder=os.path.join(games.host_servers_dir(), s["slug"], "data"))
 
 
@@ -956,7 +1031,7 @@ def server_action(sid, action):
         return redirect(url_for("manage"))
     else:
         abort(404)
-    return redirect(request.form.get("back") or url_for("server_page", sid=sid))
+    return redirect(_back(url_for("server_page", sid=sid)))
 
 
 @app.route("/manage/server/<int:sid>/log")
@@ -1147,6 +1222,15 @@ def admin_backup():
     except Exception as e:
         flash("Backup failed: %s" % e)
     return redirect(url_for("manage") + "#backups")
+
+
+@app.route("/admin/join-alerts", methods=["POST"])
+@admin_required
+def join_alerts():
+    on = bool(request.form.get("on"))
+    set_setting("join_alerts", "1" if on else "0")
+    flash("You'll get a notification when someone joins a server." if on else "Join notifications are off.")
+    return redirect(url_for("manage") + "#notifications")
 
 
 @app.route("/admin/test-alert", methods=["POST"])

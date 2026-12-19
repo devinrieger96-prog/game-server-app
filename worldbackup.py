@@ -113,6 +113,30 @@ def restore(s, name):
                 pass
 
 
+def restore_into(src, name, dest):
+    """Unpack `src`'s backup `name` into the new server `dest`'s empty folder (a copy of the world to play on)."""
+    p = path_of(src, name)
+    if not p:
+        raise FileNotFoundError("That backup isn't there any more.")
+    target = games.data_dir(dest)
+    if os.path.isdir(target) and os.listdir(target):
+        raise FileExistsError("The new server's folder isn't empty, so the backup wasn't put in it.")
+    os.makedirs(target, exist_ok=True)
+    with tarfile.open(p, "r:gz") as tar:
+        tar.extractall(target, filter="data")
+    _own(target)
+
+
+def _own(top):
+    uid, gid = int(os.environ.get("PUID", "99")), int(os.environ.get("PGID", "100"))
+    for root, dirs, files in os.walk(top):
+        for n in [""] + dirs + files:
+            try:
+                os.lchown(os.path.join(root, n) if n else root, uid, gid)
+            except OSError:
+                pass
+
+
 def remove(s, name):
     p = path_of(s, name)
     if p:

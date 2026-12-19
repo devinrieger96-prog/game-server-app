@@ -51,7 +51,7 @@
 
 <section class="tile" id="backups">
   <h2>{{ icon('archive') }} Backups</h2>
-  <p class="muted small">{% if s.daily_backup %}Made every morning if anyone played since the last one. The newest {{ keep }} are kept.{% else %}Daily backups are off for this server.{% endif %} Restoring keeps the files it replaces in <code>data.before-restore</code>.</p>
+  <p class="muted small">{% if s.daily_backup %}Made every morning if anyone played since the last one. The newest {{ keep }} are kept.{% else %}Daily backups are off for this server.{% endif %} Restoring keeps the files it replaces in <code>data.before-restore</code>. <strong>New Server From This</strong> makes a separate server that starts with that world, and leaves this one alone.</p>
   {% if backups %}
   <div class="table"><table>
     {% for b in backups %}
@@ -59,11 +59,33 @@
       <td class="actions">
         <a class="btn sm ghost" href="{{ url_for('backup_download', sid=s.id, name=b.name) }}">Download</a>
         <form class="inline" method="post" action="{{ url_for('backup_action', sid=s.id, name=b.name, action='restore') }}" data-confirm="Put this backup back? The world goes back to how it was {{ fmt_when(b.at) }}."><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn sm ghost" {{ 'disabled title="Stop the server first"'|safe if v.status in ('online', 'starting', 'busy') }}>Restore</button></form>
+        <a class="btn sm ghost" href="{{ url_for('server_new', **{'from': s.id, 'backup': b.name}) }}" title="Make a new server that starts with this world">New Server From This</a>
         <form class="inline" method="post" action="{{ url_for('backup_action', sid=s.id, name=b.name, action='delete') }}" data-confirm="Delete this backup?"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="link danger">Delete</button></form>
       </td></tr>
     {% endfor %}
   </table></div>
   {% else %}<p class="muted">No backups yet.</p>{% endif %}
+</section>
+
+<section class="tile" id="players">
+  <h2>{{ icon('people') }} Players on, last {{ chart.days }} days</h2>
+  {% if chart.top %}
+  <p class="muted small">Played on {{ chart.days_played }} of the last {{ chart.days }} days · busiest: {{ chart.top }} player{{ '' if chart.top == 1 else 's' }} ({{ chart.busiest }}) · {{ chart.player_hours }} player-hour{{ '' if chart.player_hours == 1 else 's' }}</p>
+  {% elif chart.running %}
+  <p class="muted small">It's been running, but nobody has played in the last {{ chart.days }} days.</p>
+  {% else %}
+  <p class="muted small">Asleep the whole time. Each hour it runs shows up here with the most players on during it.</p>
+  {% endif %}
+  {% set n = chart.hours|length %}
+  <svg class="pchart" viewBox="0 0 {{ n * 6 }} 100" preserveAspectRatio="none" role="img" aria-label="Most players on each hour over the last {{ chart.days }} days">
+    {% for d in range(1, chart.days) %}<line class="pday" x1="{{ d * 144 }}" x2="{{ d * 144 }}" y1="0" y2="100"/>{% endfor %}
+    {% for h in chart.hours %}{% if h is not none %}
+    {% set bh = (h / chart.scale * 92)|round(1) if h else 2 %}
+    <rect class="{{ 'pbar' if h else 'pidle' }}" x="{{ loop.index0 * 6 + 0.5 }}" y="{{ 100 - bh }}" width="5" height="{{ bh }}"><title>{{ h }} on</title></rect>
+    {% endif %}{% endfor %}
+  </svg>
+  <div class="paxis">{% for l in chart.labels %}<span>{{ l }}</span>{% endfor %}</div>
+  <p class="small muted pkey"><span class="kbar"></span>Most players on in the hour <span class="kidle"></span>Running, nobody on</p>
 </section>
 
 <div class="twocol">
