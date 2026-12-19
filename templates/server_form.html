@@ -3,13 +3,16 @@
 {% block content %}
 {% macro checked(k) %}{{ 'checked' if s.get(k) not in (None, '', 0, '0', False) }}{% endmacro %}
 <a class="backlink small" href="{{ url_for('manage') if new else url_for('server_page', sid=sid) }}">← {{ 'Manage' if new else s.name }}</a>
-<h1>{{ 'New server' if new else 'Settings for ' ~ s.name }}</h1>
+<h1>{{ ('Copy of ' ~ copy_of.name if copy_of else 'New server') if new else 'Settings for ' ~ s.name }}</h1>
 {% if error %}<div class="err" role="alert">{{ error }}</div>{% endif %}
 {% set game = s.game or 'minecraft' %}
 <form method="post" class="tile srvform" data-busy="{{ 'Setting up…' if new else 'Saving…' }}" data-game="{{ game }}">
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <input type="hidden" name="game" value="{{ game }}">
-  {% if new %}
+  {% if copy_of %}
+  <input type="hidden" name="from" value="{{ copy_of.id }}"><input type="hidden" name="backup" value="{{ copy_backup }}">
+  <p class="note">Starts with the world from <strong>{{ copy_of.name }}</strong>'s backup{% if copy_when %} from {{ copy_when }}{% endif %}. {{ copy_of.name }} itself isn't changed. The settings below are copied from it; change what you like.</p>
+  {% elif new %}
   <fieldset class="kinds games">
     <legend>Game</legend>
     {% for k, n, d in game_list %}

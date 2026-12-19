@@ -21,8 +21,20 @@ TICK = 20
 BACKUP_HOUR = int(os.environ.get("BACKUP_HOUR", "4") or 4)
 AUTO_UPDATE = os.environ.get("AUTO_UPDATE", "true").strip().lower() not in ("0", "false", "no", "off")
 WORLD_BACKUPS = os.environ.get("WORLD_BACKUPS", "true").strip().lower() not in ("0", "false", "no", "off")
+HISTORY_DAYS = 30        # days of the players-on chart kept
 _crash_noted = {}
 _online_before = {}
+_pruned = [0]
+
+
+def _join_alert(s, names, p):
+    """Pushover: someone joined a server (switched on under Manage, Phone notifications)."""
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    others = [n for n in p["names"] if n not in names]
+    text = "%s joined %s." % (who, s["name"])
+    if others:
+        text += " Also on: %s." % ", ".join(others)
+    alerts.send("%s joined %s" % (who, s["name"]), text)
 
 
 def _check_server(conn, s):
@@ -51,15 +63,27 @@ def _check_server(conn, s):
         if s["want"] != "running":   # started outside the panel (Unraid's Docker page)
             conn.execute("UPDATE servers SET want = 'running', started_at = ?, last_players_at = ? WHERE id = ?",
                          (now, now, sid))
+        if p is not None:
+            hour = int(now) // 3600 * 3600
+            conn.execute("INSERT INTO player_hours (server_id, hour, peak) VALUES (?,?,?) ON CONFLICT(server_id, hour) "
+                         "DO UPDATE SET peak = MAX(peak, excluded.peak)", (sid, hour, int(p["online"] or 0)))
+            if now - _pruned[0] > 3600:
+                conn.execute("DELETE FROM player_hours WHERE hour < ?", (now - HISTORY_DAYS * 86400,))
+                _pruned[0] = now
         if p and p["names"]:
+            known = sid in _online_before   # right after the app starts, everyone on is already on: don't announce them
             before = _online_before.get(sid, set())
+            joined = []
             for n in p["names"]:
                 conn.execute("INSERT INTO seen (server_id, name, first_seen, last_seen) VALUES (?,?,?,?) "
                              "ON CONFLICT(server_id, name) DO UPDATE SET last_seen = excluded.last_seen",
                              (sid, n, now, now))
                 if n not in before:
                     event(sid, "join", "%s joined" % n, conn)
+                    joined.append(n)
             _online_before[sid] = set(p["names"])
+            if joined and known and get_setting("join_alerts") == "1":
+                _join_alert(s, joined, p)
         elif p is not None:
             _online_before[sid] = set()
         if p and p["online"]:

@@ -422,12 +422,16 @@ def restart(sid, by):
     _job(sid, "Restarting", go)
 
 
-def setup(sid, by, start_after=True):
-    """A new server: download the image and make its container, then start it so Minecraft installs."""
+def setup(sid, by, start_after=True, before=None):
+    """A new server: download the image and make its container, then start it so Minecraft installs.
+    before(server) runs first (putting another server's backup in its folder)."""
     def go():
         conn = connect()
         try:
             s = get(conn, sid)
+            if before:
+                _set(sid, busy="Copying the world")
+                before(s)
             _ensure_container(s, conn)
             event(sid, "setup", "Set up by %s" % by)
             if start_after:

@@ -110,6 +110,11 @@
   {% else %}
   <p class="muted">Set <code>PUSHOVER_USER_KEY</code> and <code>PUSHOVER_APP_TOKEN</code> on the container to hear about crashes, requests and errors on your phone.</p>
   {% endif %}
+  <form method="post" action="{{ url_for('join_alerts') }}" class="joinform">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    {% if join_alerts %}<p class="small">You get a notification when someone joins a server.</p><button class="btn ghost sm">Turn Off Join Notifications</button>
+    {% else %}<input type="hidden" name="on" value="1"><p class="small muted">Want to know when friends are playing? Get a notification when someone joins a server.</p><button class="btn ghost sm">{{ icon('bell') }}Tell Me When Someone Joins</button>{% endif %}
+  </form>
   <form method="post" action="{{ url_for('test_alert') }}" data-busy="Sending…">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
     <button class="btn ghost">{{ icon('bell') }}Send a Test Notification</button>
